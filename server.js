@@ -1,15 +1,20 @@
-// Local dev server: serves public/ and routes /api/* through the same handler Vercel uses.
+// Local dev server: serves the static files and routes /api/* exactly like the deployed functions.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const handler = require('./api/index.js');
-const PUB = __dirname;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml' };
+const apiFor = name => require(path.join(__dirname, 'api', name + '.js'));
+const KNOWN = { menu: 'menu', config: 'config', stats: 'stats', orders: 'orders', order: 'order', status: 'status' };
+
 http.createServer((req, res) => {
-  if (req.url.startsWith('/api/')) return handler(req, res);
-  let file = req.url.split('?')[0];
-  if (file === '/' || file === '') file = '/index.html';
-  const p = path.join(PUB, file.replace(/\.\./g, ''));
+  const u = new URL(req.url, 'http://localhost');
+  if (u.pathname.startsWith('/api/')) {
+    req.query = Object.fromEntries(u.searchParams.entries());
+    const name = u.pathname.replace(/^\/api\/?/, '').split('/')[0];
+    return apiFor(KNOWN[name] || 'index')(req, res);
+  }
+  const file = u.pathname === '/' ? '/index.html' : u.pathname;
+  const p = path.join(__dirname, file.replace(/\.\./g, ''));
   fs.readFile(p, (err, buf) => {
     if (err) { res.statusCode = 404; return res.end('not found'); }
     res.setHeader('Content-Type', TYPES[path.extname(p)] || 'application/octet-stream');

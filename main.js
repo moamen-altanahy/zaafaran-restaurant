@@ -230,7 +230,7 @@ function bind() {
   document.querySelectorAll('[data-move]').forEach(b => b.onclick = async () => {
     b.disabled = true;
     try {
-      await api('orders/' + b.dataset.move + '/status', { method: 'POST', body: JSON.stringify({ to: b.dataset.to }) });
+      await api('status?id=' + encodeURIComponent(b.dataset.move), { method: 'POST', body: JSON.stringify({ to: b.dataset.to }) });
       toast('تم تحديث الطلب');
       await loadKitchen();
     } catch (e) { toast(e.message); b.disabled = false; }
@@ -260,7 +260,7 @@ async function trackOrder(id) {
   if (!id) { state.error = 'اكتب رقم الطلب'; render(); return; }
   state.error = '';
   try {
-    const { order } = await api('orders/' + encodeURIComponent(id));
+    const { order } = await api('order?id=' + encodeURIComponent(id));
     state.track = order; state.trackId = id; render();
   } catch (e) { state.error = e.message; state.track = null; render(); }
 }

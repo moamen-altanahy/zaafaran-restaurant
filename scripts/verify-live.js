@@ -32,10 +32,10 @@ async function call(path, options) {
   console.log('order', order.public_id, 'total', order.total);
 
   for (const to of ['preparing', 'ready', 'delivered']) {
-    const r = await call('/api/orders/' + order.public_id + '/status', { method: 'POST', body: JSON.stringify({ to }) });
+    const r = await call('/api/status?id=' + encodeURIComponent(order.public_id), { method: 'POST', body: JSON.stringify({ to }) });
     assert.equal(r.order.status, to);
   }
-  const again = await call('/api/orders/' + order.public_id);
+  const again = await call('/api/order?id=' + encodeURIComponent(order.public_id));
   assert.equal(again.order.status, 'delivered', 'status did not persist');
   const stats = await call('/api/stats');
   assert.ok(stats.totals.orders >= 1, 'reports should count the order');
