@@ -1,5 +1,3 @@
 {
-  "buildCommand": "rm -rf .vercel-out && mkdir -p .vercel-out && cp -r public/. .vercel-out/",
-  "outputDirectory": ".vercel-out",
   "functions": { "api/index.js": { "maxDuration": 15 } }
 }

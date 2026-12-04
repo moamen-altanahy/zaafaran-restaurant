@@ -6,6 +6,9 @@ function json(res, status, body) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
   res.end(JSON.stringify(body));
 }
 function fail(res, status, message) { json(res, status, { error: message }); }
@@ -141,6 +144,7 @@ async function stats() {
 module.exports = async function handler(req, res) {
   const { path, q } = parts(req);
   const method = req.method || 'GET';
+  if (method === 'OPTIONS') return json(res, 204, {});
   try {
     if (!path.length || path[0] === 'health') return json(res, 200, { ok: true, app: 'zaafaran' });
     if (path[0] === 'config') return json(res, 200, { zones: ZONES, vat_rate: VAT_RATE, free_delivery_min: FREE_DELIVERY_MIN, min_order: MIN_ORDER, labels: LABELS });

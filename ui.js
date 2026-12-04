@@ -19,10 +19,11 @@ const state = {
   busy: false
 };
 
+const API_BASE = location.hostname.endsWith('github.io') ? 'https://zaafaran-restaurant.vercel.app' : '';
 const money = n => Number(n).toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ج.م';
 
 async function api(path, options) {
-  const res = await fetch('/api/' + path, Object.assign({ headers: { 'Content-Type': 'application/json' } }, options || {}));
+  const res = await fetch(API_BASE + '/api/' + path, Object.assign({ headers: { 'Content-Type': 'application/json' } }, options || {}));
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'خطأ في الاتصال');
   return data;
