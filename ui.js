@@ -20,7 +20,7 @@ const state = {
 };
 
 const API_BASE = location.hostname.endsWith('github.io') ? 'https://zaafaran-restaurant.vercel.app' : '';
-const money = n => Number(n).toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ج.م';
+const money = n => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ج.م';
 
 async function api(path, options) {
   const res = await fetch(API_BASE + '/api/' + path, Object.assign({ headers: { 'Content-Type': 'application/json' } }, options || {}));
