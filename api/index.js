@@ -21,7 +21,8 @@ async function readBody(req) {
 
 function parts(req) {
   const u = new URL(req.url, 'http://localhost');
-  return { path: u.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean), q: u.searchParams };
+  const clean = u.pathname.replace(/^\/api\/?/, '').replace(/^index\.js\/?/, '');
+  return { path: clean.split('/').filter(Boolean), q: u.searchParams };
 }
 
 const TODAY = "created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Cairo') AT TIME ZONE 'Africa/Cairo')";
@@ -176,7 +177,7 @@ module.exports = async function handler(req, res) {
         return json(res, 200, { order: updated });
       }
     }
-    return fail(res, 404, 'المسار غير موجود');
+    return fail(res, 404, 'المسار غير موجود: ' + req.url);
   } catch (e) {
     const status = e.status || 500;
     if (status === 500) console.error(e);
