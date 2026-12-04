@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>زعفران — طلبات المطعم</title>
+<meta name="description" content="نظام طلبات مطعم زعفران: منيو حقيقي، سلة، طلبات محفوظة في قاعدة بيانات، شاشة مطبخ وتقارير مبيعات.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">ز</div>
+    <div>
+      <h1>زعفران</h1>
+      <p>مطبخ مصري وشرقي · فرع وسط البلد</p>
+    </div>
+  </div>
+  <div class="open-badge" id="openBadge">مفتوح الآن</div>
+</header>
+
+<main id="app"></main>
+
+<nav class="tabbar" id="tabbar">
+  <button data-tab="menu" class="active"><span>المنيو</span></button>
+  <button data-tab="cart"><span>السلة</span><i id="cartCount" class="pill">0</i></button>
+  <button data-tab="track"><span>تتبع طلبك</span></button>
+  <button data-tab="kitchen"><span>المطبخ</span></button>
+  <button data-tab="reports"><span>التقارير</span></button>
+</nav>
+
+<footer class="foot">
+  <p>بيانات الأطباق والصور من <a href="https://www.themealdb.com/" target="_blank" rel="noopener">TheMealDB</a> (قاعدة بيانات مفتوحة) · الأسعار قائمة أسعار المطعم بالجنيه المصري · الطلبات محفوظة في PostgreSQL.</p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

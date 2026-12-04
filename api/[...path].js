@@ -1,0 +1,185 @@
+const { query, getPool } = require('../lib/db');
+const { computeTotals, ZONES, VAT_RATE, FREE_DELIVERY_MIN, MIN_ORDER } = require('../lib/pricing');
+const { canTransition, nextStates, LABELS } = require('../lib/status');
+
+function json(res, status, body) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(JSON.stringify(body));
+}
+function fail(res, status, message) { json(res, status, { error: message }); }
+
+async function readBody(req) {
+  if (req.body && typeof req.body === 'object') return req.body;
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const raw = Buffer.concat(chunks).toString('utf8');
+  if (!raw) return {};
+  try { return JSON.parse(raw); } catch (e) { throw new Error('JSON غير صحيح'); }
+}
+
+function parts(req) {
+  const u = new URL(req.url, 'http://localhost');
+  return { path: u.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean), q: u.searchParams };
+}
+
+const TODAY = "created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Cairo') AT TIME ZONE 'Africa/Cairo')";
+
+async function getMenu() {
+  const { rows } = await query(
+    `SELECT id, slug, name_ar, name_en, category, price, description, image_url, ingredients, prep_minutes, available
+     FROM dishes ORDER BY category, id`
+  );
+  return rows.map(r => ({ ...r, price: Number(r.price) }));
+}
+
+async function createOrder(body) {
+  const items = Array.isArray(body.items) ? body.items : [];
+  if (!items.length) throw Object.assign(new Error('السلة فاضية'), { status: 400 });
+  const zone = String(body.zone || '');
+  const name = String(body.customer_name || '').trim();
+  const phone = String(body.phone || '').replace(/\s+/g, '');
+  const address = String(body.address || '').trim();
+  if (name.length < 2) throw Object.assign(new Error('اكتب اسم صاحب الطلب'), { status: 400 });
+  if (!/^01\d{9}$/.test(phone)) throw Object.assign(new Error('رقم موبايل مصري غير صحيح (11 رقم يبدأ ب 01)'), { status: 400 });
+  if (zone !== 'pickup' && address.length < 5) throw Object.assign(new Error('اكتب عنوان التوصيل'), { status: 400 });
+
+  const ids = [...new Set(items.map(i => parseInt(i.dish_id, 10)).filter(Boolean))];
+  const { rows: dishes } = await query('SELECT id, name_ar, price, available FROM dishes WHERE id = ANY($1::int[])', [ids]);
+  const byId = new Map(dishes.map(d => [d.id, d]));
+  const lines = [];
+  for (const it of items) {
+    const d = byId.get(parseInt(it.dish_id, 10));
+    if (!d) throw Object.assign(new Error('طبق غير موجود في المنيو'), { status: 400 });
+    if (!d.available) throw Object.assign(new Error(d.name_ar + ' غير متوفر حالياً'), { status: 400 });
+    const qty = Math.max(1, Math.min(20, parseInt(it.qty, 10) || 1));
+    lines.push({ dish_id: d.id, name: d.name_ar, unit_price: Number(d.price), qty });
+  }
+  let totals;
+  try { totals = computeTotals(lines, zone); }
+  catch (e) { throw Object.assign(new Error(e.message), { status: 400 }); }
+
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [order] } = await client.query(
+      `INSERT INTO orders (public_id, customer_name, phone, address, zone, subtotal, vat, delivery_fee, total, status)
+       VALUES ('ZF-' || to_char(now() AT TIME ZONE 'Africa/Cairo', 'YYMMDD') || '-' || lpad(nextval('orders_seq')::text, 4, '0'),
+               $1, $2, $3, $4, $5, $6, $7, $8, 'new') RETURNING *`,
+      [name, phone, address, zone, totals.subtotal, totals.vat, totals.delivery_fee, totals.total]
+    );
+    for (const l of lines) {
+      await client.query(
+        `INSERT INTO order_items (order_id, dish_id, name_snapshot, unit_price, qty, line_total)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [order.id, l.dish_id, l.name, l.unit_price, l.qty, Math.round(l.unit_price * l.qty * 100) / 100]
+      );
+    }
+    await client.query('COMMIT');
+    return order;
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+async function orderDetail(publicId) {
+  const { rows } = await query('SELECT * FROM orders WHERE public_id = $1', [publicId]);
+  if (!rows.length) return null;
+  const order = rows[0];
+  const { rows: items } = await query('SELECT name_snapshot, unit_price, qty, line_total FROM order_items WHERE order_id = $1 ORDER BY id', [order.id]);
+  return { ...order, items };
+}
+
+async function kitchenBoard() {
+  const { rows } = await query(
+    `SELECT o.*, COALESCE(json_agg(json_build_object('name', i.name_snapshot, 'qty', i.qty) ORDER BY i.id)
+              FILTER (WHERE i.id IS NOT NULL), '[]') AS items
+     FROM orders o LEFT JOIN order_items i ON i.order_id = o.id
+     WHERE o.status IN ('new','preparing','ready')
+     GROUP BY o.id ORDER BY o.created_at ASC LIMIT 40`
+  );
+  return rows;
+}
+
+async function stats() {
+  const { rows: [totals] } = await query(
+    `SELECT COUNT(*)::int AS orders,
+            COALESCE(SUM(total), 0)::numeric(12,2) AS revenue,
+            COALESCE(AVG(total), 0)::numeric(12,2) AS avg_order,
+            COALESCE(SUM(subtotal), 0)::numeric(12,2) AS net_sales,
+            COALESCE(SUM(vat), 0)::numeric(12,2) AS vat
+     FROM orders WHERE ${TODAY} AND status <> 'cancelled'`
+  );
+  const { rows: top } = await query(
+    `SELECT i.name_snapshot AS name, SUM(i.qty)::int AS qty, SUM(i.line_total)::numeric(12,2) AS revenue
+     FROM order_items i JOIN orders o ON o.id = i.order_id
+     WHERE ${TODAY} AND o.status <> 'cancelled'
+     GROUP BY 1 ORDER BY qty DESC, revenue DESC LIMIT 5`
+  );
+  const { rows: week } = await query(
+    `SELECT to_char((created_at AT TIME ZONE 'Africa/Cairo')::date, 'MM-DD') AS day,
+            COUNT(*)::int AS orders, COALESCE(SUM(total), 0)::numeric(12,2) AS revenue
+     FROM orders
+     WHERE created_at >= now() - interval '7 days' AND status <> 'cancelled'
+     GROUP BY 1 ORDER BY 1`
+  );
+  const { rows: [live] } = await query(
+    `SELECT COUNT(*) FILTER (WHERE status = 'new')::int AS new_orders,
+            COUNT(*) FILTER (WHERE status = 'preparing')::int AS preparing,
+            COUNT(*) FILTER (WHERE status = 'ready')::int AS ready,
+            COUNT(*) FILTER (WHERE status = 'delivered')::int AS delivered
+     FROM orders WHERE ${TODAY}`
+  );
+  return { totals, top, week, live, labels: LABELS };
+}
+
+module.exports = async function handler(req, res) {
+  const { path, q } = parts(req);
+  const method = req.method || 'GET';
+  try {
+    if (!path.length || path[0] === 'health') return json(res, 200, { ok: true, app: 'zaafaran' });
+    if (path[0] === 'config') return json(res, 200, { zones: ZONES, vat_rate: VAT_RATE, free_delivery_min: FREE_DELIVERY_MIN, min_order: MIN_ORDER, labels: LABELS });
+    if (path[0] === 'menu' && method === 'GET') return json(res, 200, { dishes: await getMenu() });
+    if (path[0] === 'stats' && method === 'GET') return json(res, 200, await stats());
+    if (path[0] === 'orders') {
+      if (method === 'GET' && path.length === 1) {
+        const scope = q.get('scope') || 'active';
+        if (scope === 'active') return json(res, 200, { orders: await kitchenBoard() });
+        const { rows } = await query(`SELECT * FROM orders WHERE ${TODAY} ORDER BY created_at DESC LIMIT 60`);
+        return json(res, 200, { orders: rows });
+      }
+      if (method === 'POST' && path.length === 1) {
+        const body = await readBody(req);
+        const order = await createOrder(body);
+        const detail = await orderDetail(order.public_id);
+        return json(res, 201, { order: detail });
+      }
+      if (method === 'GET' && path.length === 2) {
+        const detail = await orderDetail(path[1]);
+        if (!detail) return fail(res, 404, 'مفيش طلب بالرقم ده');
+        return json(res, 200, { order: detail });
+      }
+      if (method === 'POST' && path.length === 3 && path[2] === 'status') {
+        const body = await readBody(req);
+        const to = String(body.to || '');
+        const { rows } = await query('SELECT * FROM orders WHERE public_id = $1', [path[1]]);
+        if (!rows.length) return fail(res, 404, 'مفيش طلب بالرقم ده');
+        const from = rows[0].status;
+        if (!canTransition(from, to)) {
+          return fail(res, 409, `مش مسموح ننقل الطلب من "${LABELS[from]}" إلى "${LABELS[to] || to}". المسموح: ${nextStates(from).map(s => LABELS[s]).join(' أو ') || 'لا شيء'}`);
+        }
+        const { rows: [updated] } = await query('UPDATE orders SET status = $1, updated_at = now() WHERE id = $2 RETURNING *', [to, rows[0].id]);
+        return json(res, 200, { order: updated });
+      }
+    }
+    return fail(res, 404, 'المسار غير موجود');
+  } catch (e) {
+    const status = e.status || 500;
+    if (status === 500) console.error(e);
+    return fail(res, status, status === 500 ? 'حصل خطأ في السيرفر، جرب تاني' : e.message);
+  }
+};

@@ -1,0 +1,288 @@
+const app = document.getElementById('app');
+const cartCount = document.getElementById('cartCount');
+const CART_KEY = 'zaafaran_cart_v2';
+
+const state = {
+  tab: 'menu',
+  dishes: [],
+  config: null,
+  cart: JSON.parse(localStorage.getItem(CART_KEY) || '[]'),
+  category: 'الكل',
+  query: '',
+  zone: 'maadi',
+  placed: null,
+  trackId: '',
+  track: null,
+  kitchen: [],
+  stats: null,
+  error: '',
+  busy: false
+};
+
+const money = n => Number(n).toLocaleString('ar-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ج.م';
+
+async function api(path, options) {
+  const res = await fetch('/api/' + path, Object.assign({ headers: { 'Content-Type': 'application/json' } }, options || {}));
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'خطأ في الاتصال');
+  return data;
+}
+
+function saveCart() {
+  localStorage.setItem(CART_KEY, JSON.stringify(state.cart));
+  const n = state.cart.reduce((s, l) => s + l.qty, 0);
+  cartCount.textContent = n;
+  cartCount.style.display = n ? 'block' : 'none';
+}
+
+function cartTotal() {
+  return state.cart.reduce((s, l) => s + l.price * l.qty, 0);
+}
+
+function toast(msg) {
+  let el = document.querySelector('.toast');
+  if (!el) { el = document.createElement('div'); el.className = 'toast'; document.body.appendChild(el); }
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 1900);
+}
+
+function setTab(tab) {
+  state.tab = tab;
+  state.error = '';
+  document.querySelectorAll('#tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  render();
+  if (tab === 'kitchen') loadKitchen();
+  if (tab === 'reports') loadStats();
+  window.scrollTo({ top: 0 });
+}
+
+function dishCard(d) {
+  return `<article class="dish">
+    <img src="${d.image_url}" alt="${d.name_ar}" loading="lazy">
+    <div class="body">
+      <h3>${d.name_ar}</h3>
+      <p class="desc">${d.description || ''}</p>
+      <div class="row">
+        <div class="price">${money(d.price)} <small>· ${d.prep_minutes} دقيقة</small></div>
+        <button class="add" data-add="${d.id}">أضف للسلة</button>
+      </div>
+    </div>
+  </article>`;
+}
+
+function renderMenu() {
+  const cats = ['الكل', ...new Set(state.dishes.map(d => d.category))];
+  const q = state.query.trim();
+  const list = state.dishes.filter(d =>
+    (state.category === 'الكل' || d.category === state.category) &&
+    (!q || d.name_ar.includes(q) || d.name_en.toLowerCase().includes(q.toLowerCase()))
+  );
+  return `
+  <div class="section-title"><h2>المنيو</h2><span>${state.dishes.length} طبق · ${list.length} معروض</span></div>
+  <input class="search" id="search" placeholder="دوّر على طبق… (كشري، شاورما)" value="${state.query}">
+  <div class="chips">${cats.map(c => `<button class="chip ${c === state.category ? 'active' : ''}" data-cat="${c}">${c}</button>`).join('')}</div>
+  <div class="menu-grid">${list.map(dishCard).join('') || '<div class="empty">مفيش طبق بالاسم ده</div>'}</div>`;
+}
+
+function renderCart() {
+  if (!state.cart.length) {
+    return `<div class="section-title"><h2>السلة</h2></div><div class="empty">السلة فاضية. اختار أطباقك من المنيو وارجع هنا.</div>`;
+  }
+  const sub = cartTotal();
+  const zone = state.config.zones[state.zone];
+  const vat = Math.round(sub * state.config.vat_rate * 100) / 100;
+  const freeDelivery = state.zone !== 'pickup' && sub >= state.config.free_delivery_min;
+  const fee = state.zone === 'pickup' || freeDelivery ? 0 : zone.fee;
+  const total = Math.round((sub + vat + fee) * 100) / 100;
+  const belowMin = sub < state.config.min_order && state.zone !== 'pickup';
+  return `
+  <div class="section-title"><h2>السلة</h2><span>${state.cart.reduce((s, l) => s + l.qty, 0)} قطعة</span></div>
+  <div class="card">
+    ${state.cart.map(l => `<div class="cart-line">
+        <div class="name">${l.name}<br><small class="tag">${money(l.price)}</small></div>
+        <div class="qty">
+          <button data-dec="${l.id}">−</button><span>${l.qty}</span><button data-inc="${l.id}">+</button>
+        </div>
+        <b>${money(l.price * l.qty)}</b>
+      </div>`).join('')}
+    <div class="totals"><span>الإجمالي قبل الضريبة</span><span>${money(sub)}</span></div>
+    <div class="totals"><span>ضريبة القيمة المضافة 14%</span><span>${money(vat)}</span></div>
+    <div class="totals"><span>التوصيل ${freeDelivery ? '(مجاني فوق ' + state.config.free_delivery_min + ' ج.م)' : ''}</span><span>${fee ? money(fee) : 'مجاني'}</span></div>
+    <div class="totals grand"><span>الإجمالي</span><span>${money(total)}</span></div>
+  </div>
+  <div class="card">
+    <label>منطقة التوصيل</label>
+    <select id="zone">${Object.entries(state.config.zones).map(([k, v]) => `<option value="${k}" ${k === state.zone ? 'selected' : ''}>${v.label}${v.fee ? ' — ' + v.fee + ' ج.م' : ''}</option>`).join('')}</select>
+    <label>الاسم</label><input id="cname" placeholder="اسم صاحب الطلب">
+    <label>رقم الموبايل</label><input id="cphone" inputmode="numeric" placeholder="01xxxxxxxxx">
+    <label>العنوان</label><input id="caddr" placeholder="الشارع، رقم العمارة، الدور">
+    ${belowMin ? `<div class="err">أقل قيمة للطلب ${state.config.min_order} ج.م قبل التوصيل. ضيف أطباق بقيمة ${money(state.config.min_order - sub)} أو اختار استلام من الفرع.</div>` : ''}
+    ${state.error ? `<div class="err">${state.error}</div>` : ''}
+    <button class="primary" id="place" ${state.busy || belowMin ? 'disabled' : ''}>${state.busy ? 'جاري الإرسال…' : 'تأكيد الطلب · ' + money(total)}</button>
+  </div>`;
+}
+
+function renderTrack() {
+  const o = state.track;
+  if (!o) {
+    return `<div class="section-title"><h2>تتبع طلبك</h2></div>
+    <div class="card">
+      <label>رقم الطلب</label>
+      <input id="trackId" placeholder="ZF-261204-0001" value="${state.trackId}">
+      <button class="primary" id="trackBtn">اعرض حالة الطلب</button>
+      ${state.error ? `<div class="err">${state.error}</div>` : ''}
+    </div>`;
+  }
+  const steps = [['new', 'تم استلام الطلب'], ['preparing', 'المطبخ بيحضّر'], ['ready', 'جاهز'], ['delivered', 'تم التسليم']];
+  const idx = steps.findIndex(s => s[0] === o.status);
+  return `<div class="section-title"><h2>طلب ${o.public_id}</h2><span>${new Date(o.created_at).toLocaleString('ar-EG')}</span></div>
+  <div class="card">
+    <ul class="timeline">${steps.map((s, i) => `<li class="${o.status === 'cancelled' ? '' : i < idx ? 'done' : i === idx ? 'current' : ''}">
+      <b>${s[1]}</b><small>${i === idx ? 'الحالة الحالية' : i < idx ? 'تم' : 'لسه'}</small></li>`).join('')}</ul>
+    ${o.status === 'cancelled' ? '<div class="err">الطلب ملغي.</div>' : ''}
+    <div class="totals"><span>الإجمالي</span><span>${money(o.total)}</span></div>
+    <div class="totals"><span>التوصيل</span><span>${o.delivery_fee > 0 ? money(o.delivery_fee) : 'مجاني'}</span></div>
+    ${o.items.map(i => `<div class="cart-line"><span class="name">${i.name_snapshot} × ${i.qty}</span><b>${money(i.line_total)}</b></div>`).join('')}
+    <button class="ghost" id="trackRefresh" style="margin-top:12px">تحديث الحالة</button>
+  </div>`;
+}
+
+function renderKitchen() {
+  if (!state.kitchen.length) return `<div class="section-title"><h2>المطبخ</h2><span>0 طلب نشط</span></div><div class="empty">مفيش طلبات نشطة دلوقتي. أي طلب جديد هيظهر هنا على طول.</div>`;
+  return `<div class="section-title"><h2>المطبخ</h2><span>${state.kitchen.length} طلب نشط</span></div>
+  ${state.kitchen.map(o => `<div class="card kcard ${o.status}">
+    <div class="khead"><b>${o.public_id}</b><span class="tag">${state.config.labels[o.status]}</span></div>
+    <div class="kitems">${o.items.map(i => i.name + ' × ' + i.qty).join(' · ')}</div>
+    <div class="kitems">${o.customer_name} · ${o.phone} · ${state.config.zones[o.zone] ? state.config.zones[o.zone].label : o.zone} · ${money(o.total)}</div>
+    <div class="kactions">
+      ${o.status === 'new' ? `<button class="go" data-move="${o.public_id}" data-to="preparing">ابدأ التحضير</button>` : ''}
+      ${o.status === 'preparing' ? `<button class="go" data-move="${o.public_id}" data-to="ready">جاهز</button>` : ''}
+      ${o.status === 'ready' ? `<button class="go" data-move="${o.public_id}" data-to="delivered">تم التسليم</button>` : ''}
+      ${o.status === 'new' || o.status === 'preparing' ? `<button class="bad" data-move="${o.public_id}" data-to="cancelled">إلغاء</button>` : ''}
+    </div>
+  </div>`).join('')}`;
+}
+
+function renderReports() {
+  const s = state.stats;
+  if (!s) return `<div class="section-title"><h2>التقارير</h2></div><div class="empty">جاري تحميل أرقام اليوم…</div>`;
+  const maxRev = Math.max(1, ...s.week.map(w => Number(w.revenue)));
+  return `<div class="section-title"><h2>تقارير اليوم</h2><span>محسوبة من الطلبات المحفوظة</span></div>
+  <div class="kpis">
+    <div class="kpi"><span>طلبات اليوم</span><b>${s.totals.orders}</b></div>
+    <div class="kpi"><span>إيراد اليوم</span><b>${money(s.totals.revenue)}</b></div>
+    <div class="kpi"><span>متوسط الطلب</span><b>${money(s.totals.avg_order)}</b></div>
+    <div class="kpi"><span>ضريبة مستحقة</span><b>${money(s.totals.vat)}</b></div>
+  </div>
+  <div class="card">
+    <div class="section-title"><h2>الأكثر طلباً</h2><span>اليوم</span></div>
+    ${s.top.length ? s.top.map(t => `<div class="top-item"><span>${t.name}</span><b>${t.qty} × · ${money(t.revenue)}</b></div>`).join('') : '<div class="empty">لسه مفيش طلبات النهاردة</div>'}
+  </div>
+  <div class="card">
+    <div class="section-title"><h2>آخر 7 أيام</h2><span>إيراد يومي</span></div>
+    <div class="bars">${s.week.map(w => `<div class="bar"><i style="height:${Math.round(Number(w.revenue) / maxRev * 90)}px"></i><span>${w.day}</span></div>`).join('') || '<div class="empty">لا يوجد</div>'}</div>
+  </div>
+  <div class="card">
+    <div class="section-title"><h2>حالة التشغيل</h2><span>النهاردة</span></div>
+    <div class="top-item"><span>طلبات جديدة</span><b>${s.live.new_orders}</b></div>
+    <div class="top-item"><span>قيد التحضير</span><b>${s.live.preparing}</b></div>
+    <div class="top-item"><span>جاهزة</span><b>${s.live.ready}</b></div>
+    <div class="top-item"><span>تم تسليمها</span><b>${s.live.delivered}</b></div>
+    <button class="ghost" id="statsRefresh" style="margin-top:10px">تحديث الأرقام</button>
+  </div>`;
+}
+
+function render() {
+  const views = { menu: renderMenu, cart: renderCart, track: renderTrack, kitchen: renderKitchen, reports: renderReports };
+  app.innerHTML = (views[state.tab] || renderMenu)();
+  bind();
+}
+
+function bind() {
+  document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
+    const d = state.dishes.find(x => x.id === Number(b.dataset.add));
+    const line = state.cart.find(l => l.id === d.id);
+    if (line) line.qty++; else state.cart.push({ id: d.id, name: d.name_ar, price: Number(d.price), qty: 1 });
+    saveCart(); toast('تمت إضافة ' + d.name_ar);
+  });
+  document.querySelectorAll('[data-inc]').forEach(b => b.onclick = () => {
+    const l = state.cart.find(x => x.id === Number(b.dataset.inc)); l.qty++; saveCart(); render();
+  });
+  document.querySelectorAll('[data-dec]').forEach(b => b.onclick = () => {
+    const i = state.cart.findIndex(x => x.id === Number(b.dataset.dec));
+    state.cart[i].qty--; if (state.cart[i].qty <= 0) state.cart.splice(i, 1); saveCart(); render();
+  });
+  document.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { state.category = b.dataset.cat; render(); });
+  const search = document.getElementById('search');
+  if (search) search.oninput = e => { state.query = e.target.value; const v = e.target.value; render(); const s2 = document.getElementById('search'); if (s2) { s2.focus(); s2.value = v; s2.setSelectionRange(v.length, v.length); } };
+  const zone = document.getElementById('zone');
+  if (zone) zone.onchange = e => { state.zone = e.target.value; render(); };
+  const place = document.getElementById('place');
+  if (place) place.onclick = placeOrder;
+  const tb = document.getElementById('trackBtn');
+  if (tb) tb.onclick = () => trackOrder(document.getElementById('trackId').value.trim());
+  const tr = document.getElementById('trackRefresh');
+  if (tr) tr.onclick = () => trackOrder(state.track.public_id);
+  const sr = document.getElementById('statsRefresh');
+  if (sr) sr.onclick = loadStats;
+  document.querySelectorAll('[data-move]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try {
+      await api('orders/' + b.dataset.move + '/status', { method: 'POST', body: JSON.stringify({ to: b.dataset.to }) });
+      toast('تم تحديث الطلب');
+      await loadKitchen();
+    } catch (e) { toast(e.message); b.disabled = false; }
+  });
+}
+
+async function placeOrder() {
+  state.error = '';
+  const name = document.getElementById('cname').value.trim();
+  const phone = document.getElementById('cphone').value.trim();
+  const address = document.getElementById('caddr').value.trim();
+  state.busy = true; render();
+  try {
+    const { order } = await api('orders', {
+      method: 'POST',
+      body: JSON.stringify({ items: state.cart.map(l => ({ dish_id: l.id, qty: l.qty })), zone: state.zone, customer_name: name, phone, address })
+    });
+    state.cart = []; saveCart(); state.busy = false; state.placed = order; state.track = order; state.trackId = order.public_id;
+    toast('تم إنشاء الطلب ' + order.public_id);
+    setTab('track');
+  } catch (e) {
+    state.busy = false; state.error = e.message; render();
+  }
+}
+
+async function trackOrder(id) {
+  if (!id) { state.error = 'اكتب رقم الطلب'; render(); return; }
+  state.error = '';
+  try {
+    const { order } = await api('orders/' + encodeURIComponent(id));
+    state.track = order; state.trackId = id; render();
+  } catch (e) { state.error = e.message; state.track = null; render(); }
+}
+
+async function loadKitchen() {
+  try { const { orders } = await api('orders?scope=active'); state.kitchen = orders; if (state.tab === 'kitchen') render(); } catch (e) {}
+}
+
+async function loadStats() {
+  try { state.stats = await api('stats'); if (state.tab === 'reports') render(); } catch (e) {}
+}
+
+async function boot() {
+  try {
+    const [cfg, menu] = await Promise.all([api('config'), api('menu')]);
+    state.config = cfg; state.dishes = menu.dishes;
+  } catch (e) {
+    app.innerHTML = '<div class="empty">تعذر تحميل المنيو: ' + e.message + '</div>';
+    return;
+  }
+  saveCart(); render();
+  setInterval(loadKitchen, 15000);
+}
+document.querySelectorAll('#tabbar button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+boot();
