@@ -281,7 +281,9 @@ async function boot() {
     app.innerHTML = '<div class="empty">تعذر تحميل المنيو: ' + e.message + '</div>';
     return;
   }
-  saveCart(); render();
+  saveCart();
+  const t = new URLSearchParams(location.search).get('tab');
+  if (t && ['menu','cart','track','kitchen','reports'].includes(t)) { setTab(t); } else { render(); }
   setInterval(loadKitchen, 15000);
 }
 document.querySelectorAll('#tabbar button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
