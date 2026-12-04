@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مطعم الزعفران — دراسة حالة | Zaafaran Restaurant case study</title>
+<style>
+  :root{--accent:#d98a1f;--ink:#191713;--muted:#6f6558;--line:#e8e0d2;--bg:#fbf8f2}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans Arabic","Segoe UI",Tahoma,system-ui,sans-serif;line-height:1.7}
+  .wrap{max-width:780px;margin:0 auto;padding:22px 18px 60px}
+  .kicker{color:var(--accent);font-weight:700;font-size:13px;letter-spacing:.3px}
+  h1{font-size:27px;line-height:1.35;margin:6px 0 8px}
+  .tag{color:var(--muted);font-size:15px;margin:0 0 14px}
+  .links a{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;padding:9px 14px;border-radius:10px;font-size:13.5px;font-weight:700;margin:0 0 8px 6px}
+  .links a.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
+  img.shot{width:100%;border-radius:14px;border:1px solid var(--line);margin:16px 0;background:#fff}
+  h2{font-size:18px;margin:26px 0 8px}
+  p{margin:0 0 10px;font-size:14.5px}
+  ul{margin:0 0 10px;padding-inline-start:20px;font-size:14.5px}
+  li{margin-bottom:7px}
+  .nums{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+  .num{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px}
+  .num b{display:block;font-size:22px;color:var(--accent);line-height:1.2}
+  .num span{font-size:12.5px;color:var(--muted)}
+  .note{background:#fff;border:1px solid var(--line);border-inline-start:4px solid var(--accent);border-radius:10px;padding:12px;font-size:13.5px;color:var(--muted)}
+  .en{direction:ltr;text-align:left;border-top:2px solid var(--line);margin-top:34px;padding-top:22px;font-family:"Segoe UI",system-ui,sans-serif}
+  .en h2{font-size:17px}
+  .en .num b{font-family:"Segoe UI",system-ui,sans-serif}
+  .stack{font-size:12.5px;color:var(--muted);margin-top:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="kicker">دراسة حالة</div>
+  <h1>مطعم الزعفران</h1>
+  <p class="tag">منيو وقاعدة بيانات ومطبخ وتقارير — تطبيق ويب شغال</p>
+  <div class="links">
+    <a href="https://moamen-altanahy.github.io/zaafaran-restaurant/">التطبيق</a>
+    <a class="ghost" href="https://github.com/moamen-altanahy/zaafaran-restaurant">الكود على GitHub</a>
+  </div>
+
+  <img class="shot" src="docs/menu.png" alt="مطعم الزعفران">
+
+  <h2>المشكلة</h2>
+  <p>المنيوهات اللي بتتعمل PDF أو صورة بتتغير كل شهر، والأوردرات بتتكتب في ورق، والتقارير بتتحسب في إكسل بعد ما اليوم يخلص.</p>
+
+  <h2>إيه اللي اتعمل فعلاً</h2>
+  <ul><li>27 طبق حقيقي من TheMealDB بأسعار وسعرات وتصنيفات، والبحث والفلاتر والسلة بتشتغل على نفس البيانات اللي في قاعدة البيانات.</li><li>الحساب في ليب/برايسنج: ضريبة قيمة مضافة 14%، مناطق توصيل بأسعار مختلفة، توصيل مجاني فوق 300 جنيه، وأقل أوردر 60 جنيه — و11 اختبار وحدة بيغطوا القواعد دي.</li><li>شاشة مطبخ بحالات محددة للأوردر (جديد ← في التحضير ← جاهز ← اتسلم)، وكل انتقال بيتسجل في قاعدة البيانات.</li><li>صفحة تقارير بتجمع المبيعات وأكتر الأطباق من نفس الجداول، مش من أرقام مكتوبة في الكود.</li></ul>
+
+  <h2>أرقام من التشغيل</h2>
+  <div class="nums"><div class="num"><b>27</b><span>طبق</span></div><div class="num"><b>11</b><span>اختبار</span></div><div class="num"><b>4</b><span>أوردرات تجربة</span></div><div class="num"><b>915.20</b><span>جنيه مبيعات</span></div></div>
+
+  <h2>البيانات والمصدر</h2>
+  <p>أطباق TheMealDB (themealdb.com) — أسماء ومكونات وصور حقيقية. الأسعار وقواعد التوصيل سياسة المطعم نفسه.</p>
+
+  <h2>الاختبارات</h2>
+  <p>11 اختبار وحدة + سكربت تحقق بيمشي على الموقع الحقيقي (منيو، سلة، أوردر، تقارير).</p>
+
+  <div class="note">الأرقام اللي فوق من تشغيل حقيقي على الموقع المنشور، والأوردرات/الحجوزات/الخطط اللي في الصور تجربة عملتها بنفسي مش عملاء.</div>
+  <p class="stack">GitHub Pages · Vercel serverless · PostgreSQL (Neon)</p>
+
+  <div class="en">
+    <div class="kicker">Case study</div>
+    <h1>Zaafaran Restaurant</h1>
+    <p class="tag">A restaurant menu, database, kitchen screen and reports that actually run</p>
+    <div class="links">
+      <a href="https://moamen-altanahy.github.io/zaafaran-restaurant/">Live app</a>
+      <a class="ghost" href="https://github.com/moamen-altanahy/zaafaran-restaurant">Code on GitHub</a>
+    </div>
+
+    <h2>The problem</h2>
+    <p>Menus live in PDFs and photos that go stale every month, orders are written on paper, and the day's numbers get rebuilt in a spreadsheet after closing.</p>
+
+    <h2>What was actually built</h2>
+    <ul><li>27 real dishes from TheMealDB with prices, calories and categories; search, filters and the cart all read the same database rows.</li><li>Pricing in lib/pricing.js: 14% VAT, per-zone delivery fees, free delivery over 300 EGP and a 60 EGP minimum order, covered by 11 unit tests.</li><li>A kitchen screen with a fixed order lifecycle (new, preparing, ready, delivered); every transition is written to the database.</li><li>A reports page that aggregates sales and best sellers from those same tables, not from numbers typed into the code.</li></ul>
+
+    <h2>Numbers from running it</h2>
+    <div class="nums"><div class="num"><b>27</b><span>dishes</span></div><div class="num"><b>11</b><span>tests</span></div><div class="num"><b>4</b><span>test orders</span></div><div class="num"><b>915.20</b><span>EGP sales</span></div></div>
+
+    <h2>Data and sources</h2>
+    <p>Dishes from TheMealDB (themealdb.com): real names, ingredients and photos. Prices and delivery rules are the restaurant's own policy.</p>
+
+    <h2>Tests</h2>
+    <p>11 unit tests plus a verification script that runs against the live site (menu, cart, order, reports).</p>
+
+    <div class="note">The numbers above come from running the deployed app. The orders, bookings and plans shown in the screenshots are test runs I made myself, not customers.</div>
+    <p class="stack">GitHub Pages · Vercel serverless · PostgreSQL (Neon)</p>
+  </div>
+</div>
+</body>
+</html>
