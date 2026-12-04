@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zaafaran — restaurant orders</title>
+<meta name="description" content="Zaafaran's order system: a real menu, a cart, orders stored in a database, a kitchen screen and sales reports.">
+<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="en.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">Z</div>
+    <div>
+      <h1>Zaafaran</h1>
+      <p>Egyptian and Levantine kitchen · Downtown branch</p>
+    </div>
+  </div>
+  <div class="open-badge" id="openBadge">Open now</div>
+</header>
+
+<main id="app"></main>
+
+<nav class="tabbar" id="tabbar">
+  <button data-tab="menu" class="active"><span>Menu</span></button>
+  <button data-tab="cart"><span>Cart</span><i id="cartCount" class="pill">0</i></button>
+  <button data-tab="track"><span>Track your order</span></button>
+  <button data-tab="kitchen"><span>Kitchen</span></button>
+  <button data-tab="reports"><span>Reports</span></button>
+</nav>
+
+<footer class="foot">
+  <p>Dish data and photos from <a href="https://www.themealdb.com/" target="_blank" rel="noopener">TheMealDB</a> (open database) · prices are the restaurant's own price list in Egyptian pounds · orders are stored in PostgreSQL.</p>
+</footer>
+<script src="ui.js"></script>
+</body>
+</html>
