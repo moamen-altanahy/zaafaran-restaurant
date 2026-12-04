@@ -8,6 +8,7 @@ const state = {
   config: null,
   cart: JSON.parse(localStorage.getItem(CART_KEY) || '[]'),
   category: 'All',
+  catEn: { 'أطباق رئيسية': 'Main dishes', 'حلويات': 'Desserts', 'ساندوتشات': 'Sandwiches', 'فطار': 'Breakfast', 'مقبلات': 'Starters' },
   query: '',
   zone: 'maadi',
   placed: null,
@@ -61,10 +62,10 @@ function setTab(tab) {
 
 function dishCard(d) {
   return `<article class="dish">
-    <img src="${d.image_url}" alt="${d.name}" loading="lazy">
+    <img src="${d.image_url}" alt="${d.name_en}" loading="lazy">
     <div class="body">
-      <h3>${d.name}</h3>
-      <p class="desc">${d.description || ''}</p>
+      <h3>${d.name_en}</h3>
+      <p class="desc">${(d.ingredients || []).slice(0, 3).join(' · ')}</p>
       <div class="row">
         <div class="price">${money(d.price)} <small>· ${d.prep_minutes} min</small></div>
         <button class="add" data-add="${d.id}">Add to cart</button>
@@ -74,16 +75,17 @@ function dishCard(d) {
 }
 
 function renderMenu() {
+  const catName = c => (state.catEn && state.catEn[c]) || c;
   const cats = ['All', ...new Set(state.dishes.map(d => d.category))];
   const q = state.query.trim();
   const list = state.dishes.filter(d =>
     (state.category === 'All' || d.category === state.category) &&
-    (!q || d.name.includes(q) || d.name_en.toLowerCase().includes(q.toLowerCase()))
+    (!q || d.name_en.includes(q) || d.name_en.toLowerCase().includes(q.toLowerCase()))
   );
   return `
   <div class="section-title"><h2>Menu</h2><span>${state.dishes.length} dishes · ${list.length} shown</span></div>
   <input class="search" id="search" placeholder="Search dishes… (koshary, shawarma)" value="${state.query}">
-  <div class="chips">${cats.map(c => `<button class="chip ${c === state.category ? 'active' : ''}" data-cat="${c}">${c}</button>`).join('')}</div>
+  <div class="chips">${cats.map(c => `<button class="chip ${c === state.category ? 'active' : ''}" data-cat="${c}">${catName(c)}</button>`).join('')}</div>
   <div class="menu-grid">${list.map(dishCard).join('') || '<div class="empty">No dish matches that name</div>'}</div>`;
 }
 
@@ -205,8 +207,8 @@ function bind() {
   document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
     const d = state.dishes.find(x => x.id === Number(b.dataset.add));
     const line = state.cart.find(l => l.id === d.id);
-    if (line) line.qty++; else state.cart.push({ id: d.id, name: d.name, price: Number(d.price), qty: 1 });
-    saveCart(); toast('Added ' + d.name);
+    if (line) line.qty++; else state.cart.push({ id: d.id, name: d.name_en, price: Number(d.price), qty: 1 });
+    saveCart(); toast('Added ' + d.name_en);
   });
   document.querySelectorAll('[data-inc]').forEach(b => b.onclick = () => {
     const l = state.cart.find(x => x.id === Number(b.dataset.inc)); l.qty++; saveCart(); render();
