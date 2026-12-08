@@ -124,3 +124,6 @@ input,select,textarea{width:100%;padding:11px 12px;border-radius:12px;border:1px
   .dish{margin-bottom:0}
   .kpis{grid-template-columns:repeat(4,1fr)}
 }
+
+/* Room at the end of the page so the fixed cart bar and the changelog pill never sit on the last line. */
+body{padding-bottom:120px}
