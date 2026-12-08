@@ -1,25 +1,45 @@
 const { query, getPool } = require('../lib/db');
 const { computeTotals, ZONES, VAT_RATE, FREE_DELIVERY_MIN, MIN_ORDER } = require('../lib/pricing');
 const { canTransition, nextStates, LABELS } = require('../lib/status');
+const H = require('../lib/hardening');
 
-function json(res, status, body) {
+function json(res, status, body, extra) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+  if (extra) for (const [k, v] of Object.entries(extra)) res.setHeader(k, v);
   res.end(JSON.stringify(body));
+}
+
+// The menu and the delivery settings barely change, so a returning visit revalidates
+// them instead of downloading them again.
+const CACHEABLE = 'public, max-age=60, stale-while-revalidate=300';
+function cachedJson(req, res, payload) {
+  const body = JSON.stringify(payload);
+  const tag = H.etag(body);
+  const inm = String((req && req.headers && (req.headers['if-none-match'] || req.headers['If-None-Match'])) || '');
+  if (inm && inm.split(',').map((x) => x.trim()).includes(tag)) {
+    res.statusCode = 304;
+    res.setHeader('ETag', tag);
+    res.setHeader('Cache-Control', CACHEABLE);
+    res.end();
+    return;
+  }
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('ETag', tag);
+  res.setHeader('Cache-Control', CACHEABLE);
+  res.end(body);
 }
 function fail(res, status, message) { json(res, status, { error: message }); }
 
 async function readBody(req) {
   if (req.body && typeof req.body === 'object') return req.body;
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  const raw = Buffer.concat(chunks).toString('utf8');
+  const type = String((req.headers && (req.headers['content-type'] || req.headers['Content-Type'])) || '');
+  if (!/^application\/json\b/i.test(type)) throw Object.assign(new Error('لازم الطلب يتبعت JSON'), { status: 415 });
+  const raw = await H.readBodyLimited(req, H.MAX_BODY_BYTES);
   if (!raw) return {};
-  try { return JSON.parse(raw); } catch (e) { throw new Error('JSON غير صحيح'); }
+  try { return JSON.parse(raw); } catch (e) { throw Object.assign(new Error('JSON غير صحيح'), { status: 400 }); }
 }
 
 function parts(req) {
@@ -110,46 +130,68 @@ async function kitchenBoard() {
 }
 
 async function stats() {
-  const { rows: [totals] } = await query(
-    `SELECT COUNT(*)::int AS orders,
-            COALESCE(SUM(total), 0)::numeric(12,2) AS revenue,
-            COALESCE(AVG(total), 0)::numeric(12,2) AS avg_order,
-            COALESCE(SUM(subtotal), 0)::numeric(12,2) AS net_sales,
-            COALESCE(SUM(vat), 0)::numeric(12,2) AS vat
-     FROM orders WHERE ${TODAY} AND status <> 'cancelled'`
-  );
-  const { rows: top } = await query(
-    `SELECT i.name_snapshot AS name, SUM(i.qty)::int AS qty, SUM(i.line_total)::numeric(12,2) AS revenue
-     FROM order_items i JOIN orders o ON o.id = i.order_id
-     WHERE ${TODAY} AND o.status <> 'cancelled'
-     GROUP BY 1 ORDER BY qty DESC, revenue DESC LIMIT 5`
-  );
-  const { rows: week } = await query(
-    `SELECT to_char((created_at AT TIME ZONE 'Africa/Cairo')::date, 'MM-DD') AS day,
-            COUNT(*)::int AS orders, COALESCE(SUM(total), 0)::numeric(12,2) AS revenue
-     FROM orders
-     WHERE created_at >= now() - interval '7 days' AND status <> 'cancelled'
-     GROUP BY 1 ORDER BY 1`
-  );
-  const { rows: [live] } = await query(
-    `SELECT COUNT(*) FILTER (WHERE status = 'new')::int AS new_orders,
-            COUNT(*) FILTER (WHERE status = 'preparing')::int AS preparing,
-            COUNT(*) FILTER (WHERE status = 'ready')::int AS ready,
-            COUNT(*) FILTER (WHERE status = 'delivered')::int AS delivered
-     FROM orders WHERE ${TODAY}`
-  );
-  return { totals, top, week, live, labels: LABELS };
+  // Four independent reads go out together instead of one after another.
+  const [totalsQ, topQ, weekQ, liveQ] = await Promise.all([
+    query(
+      `SELECT COUNT(*)::int AS orders,
+              COALESCE(SUM(total), 0)::numeric(12,2) AS revenue,
+              COALESCE(AVG(total), 0)::numeric(12,2) AS avg_order,
+              COALESCE(SUM(subtotal), 0)::numeric(12,2) AS net_sales,
+              COALESCE(SUM(vat), 0)::numeric(12,2) AS vat
+       FROM orders WHERE ${TODAY} AND status <> 'cancelled'`),
+    query(
+      `SELECT i.name_snapshot AS name, SUM(i.qty)::int AS qty, SUM(i.line_total)::numeric(12,2) AS revenue
+       FROM order_items i JOIN orders o ON o.id = i.order_id
+       WHERE ${TODAY} AND o.status <> 'cancelled'
+       GROUP BY 1 ORDER BY qty DESC, revenue DESC LIMIT 5`),
+    query(
+      `SELECT to_char((created_at AT TIME ZONE 'Africa/Cairo')::date, 'MM-DD') AS day,
+              COUNT(*)::int AS orders, COALESCE(SUM(total), 0)::numeric(12,2) AS revenue
+       FROM orders
+       WHERE created_at >= now() - interval '7 days' AND status <> 'cancelled'
+       GROUP BY 1 ORDER BY 1`),
+    query(
+      `SELECT COUNT(*) FILTER (WHERE status = 'new')::int AS new_orders,
+              COUNT(*) FILTER (WHERE status = 'preparing')::int AS preparing,
+              COUNT(*) FILTER (WHERE status = 'ready')::int AS ready,
+              COUNT(*) FILTER (WHERE status = 'delivered')::int AS delivered
+       FROM orders WHERE ${TODAY}`),
+  ]);
+  return { totals: totalsQ.rows[0], top: topQ.rows, week: weekQ.rows, live: liveQ.rows[0], labels: LABELS };
+}
+
+const writeLimiter = new H.WindowLimiter(12, 60 * 1000);
+
+// Screens that show customer phone numbers or move money-bearing orders.
+function isStaffRoute(path, method, q) {
+  if (path[0] === 'stats') return true;
+  if (path[0] !== 'orders') return false;
+  if (method === 'GET' && (q.get('scope') || 'active') === 'all') return true;
+  if (method === 'POST' && path[2] === 'status') return true;
+  return false;
 }
 
 module.exports = async function handler(req, res) {
+  const rid = H.requestId(req);
+  H.applyHeaders(res, req, rid);
   const { path, q } = parts(req);
   const method = req.method || 'GET';
   if (method === 'OPTIONS') return json(res, 204, {});
   try {
-    if (!path.length || path[0] === 'health') return json(res, 200, { ok: true, app: 'zaafaran' });
-    if (path[0] === 'config') return json(res, 200, { zones: ZONES, vat_rate: VAT_RATE, free_delivery_min: FREE_DELIVERY_MIN, min_order: MIN_ORDER, labels: LABELS });
-    if (path[0] === 'menu' && method === 'GET') return json(res, 200, { dishes: await getMenu() });
-    if (path[0] === 'stats' && method === 'GET') return json(res, 200, await stats());
+    if (!path.length || path[0] === 'health') return json(res, 200, { ok: true, app: 'zaafaran', request_id: rid });
+    if (method === 'POST') {
+      const gate = writeLimiter.check(H.clientKey(req));
+      if (!gate.ok) {
+        res.setHeader('Retry-After', String(gate.retryAfter));
+        return fail(res, 429, 'عدد المحاولات كبير، استنى ' + gate.retryAfter + ' ثانية وجرب تاني');
+      }
+    }
+    if (isStaffRoute(path, method, q) && !H.isStaff(req, q)) {
+      return fail(res, 401, 'محتاج مفتاح المطبخ (X-Staff-Key)');
+    }
+    if (path[0] === 'config') return cachedJson(req, res, { zones: ZONES, vat_rate: VAT_RATE, free_delivery_min: FREE_DELIVERY_MIN, min_order: MIN_ORDER, labels: LABELS });
+    if (path[0] === 'menu' && method === 'GET') return cachedJson(req, res, { dishes: await getMenu() });
+    if (path[0] === 'stats' && method === 'GET') return json(res, 200, H.pickSection(await stats(), q.get('section')));
     if (path[0] === 'orders') {
       if (method === 'GET' && path.length === 1) {
         const scope = q.get('scope') || 'active';
@@ -181,10 +223,13 @@ module.exports = async function handler(req, res) {
         return json(res, 200, { order: updated });
       }
     }
-    return fail(res, 404, 'المسار غير موجود: ' + req.url);
+    return fail(res, 404, 'المسار غير موجود');
   } catch (e) {
     const status = e.status || 500;
-    if (status === 500) console.error(e);
-    return fail(res, status, status === 500 ? 'حصل خطأ في السيرفر، جرب تاني' : e.message);
+    if (status === 500) {
+      console.error('[' + rid + '] ' + method + ' ' + (req.url || '') + ' ' + ((e && e.stack) || e));
+      return fail(res, 500, 'حصل خطأ في السيرفر، جرب تاني (رقم الطلب: ' + rid + ')');
+    }
+    return fail(res, status, e.message);
   }
 };
