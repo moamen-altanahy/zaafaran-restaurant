@@ -1,24 +1,35 @@
 {
-  "generated": false,
-  "note": "Written by scripts/status-report.mjs from a real CI run. Never edited by hand.",
+  "generated": true,
+  "generatedAt": "2026-12-18T10:56:54.441Z",
+  "commit": "e8a600d490b35dbc7ae92a8efb424ddcfb5e906a",
+  "branch": "main",
+  "runId": "50280596891",
+  "runUrl": "https://github.com/moamen-altanahy/zaafaran-restaurant/actions/runs/50280596891",
   "tests": {
-    "unit": 0,
+    "unit": 24,
     "integration": 0,
-    "e2e": 0,
-    "total": 0,
-    "passed": 0,
+    "e2e": 15,
+    "total": 39,
+    "passed": 39,
     "failed": 0
   },
   "coverage": {
-    "statements": 0,
-    "branches": 0,
-    "functions": 0,
-    "lines": 0
+    "statements": 75.25,
+    "branches": 68.07,
+    "functions": 82.85,
+    "lines": 75.25
   },
   "load": {
-    "p95Ms": null,
-    "requests": 0,
+    "p95Ms": 15.5,
+    "requests": 200,
     "errors": 0
   },
-  "whatsNew": []
+  "whatsNew": [
+    "CI: every push runs the test suite with coverage and writes the numbers on this page",
+    "Health endpoint that checks the database and answers 503 when it is down",
+    "Status page showing the real test count, coverage, last run and measured response time",
+    "Structured JSON logs: one line per request, carrying the request id the response returns",
+    "Rate limits read from configuration, so the suite and production use the same code",
+    "Docs: architecture, decisions, runbook and case study"
+  ]
 }
