@@ -1,3 +1,13 @@
 {
-  "functions": { "api/index.js": { "maxDuration": 15 } }
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 15
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/status",
+      "destination": "/api/status-page"
+    }
+  ]
 }
