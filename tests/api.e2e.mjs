@@ -1,0 +1,159 @@
+// End-to-end suite for the deployed shape of the app: the same handler the host runs, against a real
+// Postgres. Covers the happy path, the boundary and error cases, the staff permission and the limiter.
+const base = (process.argv[2] || process.env.E2E_BASE || 'http://127.0.0.1:3111').replace(/\/$/, '');
+const staffKey = process.env.ZAAFFARAN_STAFF_KEY || '';
+let passed = 0;
+let failed = 0;
+
+async function test(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log('PASS ' + name);
+  } catch (e) {
+    failed++;
+    console.log('FAIL ' + name + ' :: ' + ((e && e.message) || e));
+  }
+}
+
+async function call(path, options = {}) {
+  const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
+  const res = await fetch(base + path, Object.assign({}, options, { headers }));
+  const body = await res.json().catch(() => ({}));
+  return { status: res.status, body, headers: res.headers };
+}
+
+let dishA;
+let dishB;
+let orderId;
+
+await test('health answers 200 with the database check', async () => {
+  const r = await call('/api/health');
+  if (r.status !== 200) throw new Error('status ' + r.status + ' ' + JSON.stringify(r.body));
+  if (r.body.ok !== true) throw new Error('not ok');
+  if (!r.body.checks || r.body.checks.db.ok !== true) throw new Error('db check missing or failing');
+  if (!r.headers.get('x-request-id')) throw new Error('no request id on the response');
+});
+
+await test('status endpoint carries the CI numbers and the live check', async () => {
+  const r = await call('/api/ops/status');
+  if (r.status !== 200) throw new Error('status ' + r.status);
+  if (!r.body.ci || typeof r.body.ci !== 'object') throw new Error('no ci block');
+  if (r.body.live.health !== 'ok') throw new Error('live health ' + r.body.live.health);
+});
+
+await test('menu returns the dishes with numeric prices', async () => {
+  const r = await call('/api/menu');
+  if (r.status !== 200) throw new Error('status ' + r.status);
+  if (!Array.isArray(r.body.dishes) || r.body.dishes.length < 20) throw new Error('menu too small: ' + (r.body.dishes || []).length);
+  const d = r.body.dishes.find((x) => x.available);
+  if (!d || typeof d.price !== 'number') throw new Error('no available dish with a numeric price');
+  dishA = d;
+  dishB = r.body.dishes.find((x) => x.available && x.id !== d.id);
+});
+
+await test('config returns the zones and the VAT rate', async () => {
+  const r = await call('/api/config');
+  if (r.status !== 200) throw new Error('status ' + r.status);
+  if (!r.body.zones || typeof r.body.vat_rate !== 'number') throw new Error('config shape');
+});
+
+await test('a valid order is stored with the totals the pricing rule says', async () => {
+  const r = await call('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify({
+      items: [{ dish_id: dishA.id, qty: 2 }, { dish_id: dishB.id, qty: 1 }],
+      zone: 'maadi',
+      customer_name: 'اختبار آلي',
+      phone: '01000000000',
+      address: 'شارع الاختبار 12',
+    }),
+  });
+  if (r.status !== 201) throw new Error('status ' + r.status + ' ' + JSON.stringify(r.body));
+  const order = r.body.order;
+  if (!/^ZF-\d{6}-\d{4}$/.test(order.public_id)) throw new Error('public id shape: ' + order.public_id);
+  const sub = Number(dishA.price) * 2 + Number(dishB.price);
+  if (Number(order.subtotal) !== sub) throw new Error('subtotal ' + order.subtotal + ' != ' + sub);
+  if (order.items.length !== 2) throw new Error('items not stored');
+  orderId = order.public_id;
+});
+
+await test('an order can be read back by its public id', async () => {
+  const r = await call('/api/order?id=' + encodeURIComponent(orderId));
+  if (r.status !== 200) throw new Error('status ' + r.status);
+  if (r.body.order.public_id !== orderId) throw new Error('wrong order');
+});
+
+await test('the order moves through its states in order', async () => {
+  for (const to of ['preparing', 'ready', 'delivered']) {
+    const r = await call('/api/status?id=' + encodeURIComponent(orderId), {
+      method: 'POST',
+      body: JSON.stringify({ to }),
+      headers: staffKey ? { 'X-Staff-Key': staffKey } : {},
+    });
+    if (r.status !== 200) throw new Error('to ' + to + ' -> ' + r.status + ' ' + JSON.stringify(r.body));
+    if (r.body.order.status !== to) throw new Error('state did not persist: ' + r.body.order.status);
+  }
+});
+
+await test('a bad phone number is refused with 400', async () => {
+  const r = await call('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify({ items: [{ dish_id: dishA.id, qty: 1 }], zone: 'maadi', customer_name: 'اختبار', phone: '123', address: 'شارع الاختبار 12' }),
+  });
+  if (r.status !== 400) throw new Error('status ' + r.status);
+});
+
+await test('an empty cart is refused with 400', async () => {
+  const r = await call('/api/orders', { method: 'POST', body: JSON.stringify({ items: [], zone: 'maadi' }) });
+  if (r.status !== 400) throw new Error('status ' + r.status);
+});
+
+await test('a dish that is not on the menu is refused with 400', async () => {
+  const r = await call('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify({ items: [{ dish_id: 999999, qty: 1 }], zone: 'maadi', customer_name: 'اختبار', phone: '01000000000', address: 'شارع الاختبار 12' }),
+  });
+  if (r.status !== 400) throw new Error('status ' + r.status);
+});
+
+await test('an unknown delivery zone is refused with 400', async () => {
+  const r = await call('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify({ items: [{ dish_id: dishA.id, qty: 1 }], zone: 'mars', customer_name: 'اختبار', phone: '01000000000', address: 'شارع الاختبار 12' }),
+  });
+  if (r.status !== 400) throw new Error('status ' + r.status);
+});
+
+if (staffKey) {
+  await test('the kitchen screens refuse a caller without the staff key', async () => {
+    const r = await call('/api/orders?scope=all');
+    if (r.status !== 401) throw new Error('status ' + r.status);
+  });
+  await test('the kitchen screens answer with the staff key', async () => {
+    const r = await call('/api/orders?scope=all', { headers: { 'X-Staff-Key': staffKey } });
+    if (r.status !== 200) throw new Error('status ' + r.status);
+    if (!Array.isArray(r.body.orders)) throw new Error('shape');
+  });
+}
+
+await test('an unknown route answers 404', async () => {
+  const r = await call('/api/nothing-here');
+  if (r.status !== 404) throw new Error('status ' + r.status);
+});
+
+await test('the write limiter answers 429 once the budget is spent', async () => {
+  let limited = 0;
+  for (let i = 0; i < 8; i++) {
+    const r = await call('/api/orders', { method: 'POST', body: JSON.stringify({ items: [], zone: 'maadi' }) });
+    if (r.status === 429) {
+      limited++;
+      if (!r.headers.get('retry-after')) throw new Error('429 without Retry-After');
+      break;
+    }
+  }
+  if (!limited) throw new Error('no 429 after the budget: the limit is not enforced');
+});
+
+console.log(`RESULT: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

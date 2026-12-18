@@ -16,7 +16,7 @@ function fakeRes() {
 }
 
 function fakeReq(over) {
-  return Object.assign({ method: 'GET', url: '/api/health', headers: {}, socket: { remoteAddress: '10.0.0.1' } }, over || {});
+  return Object.assign({ method: 'GET', url: '/', headers: {}, socket: { remoteAddress: '10.0.0.1' } }, over || {});
 }
 
 function streamReq(chunks, over) {
@@ -123,4 +123,21 @@ test('the cache tag is stable for the same payload and changes with it', () => {
   assert.match(H.etag('a'), /^"[0-9a-f]{16}"$/);
   assert.equal(H.etag('{"a":1}'), H.etag('{"a":1}'));
   assert.notEqual(H.etag('{"a":1}'), H.etag('{"a":2}'));
+});
+
+test('the health answer reports a failing database instead of claiming ok', async () => {
+  const res = fakeRes();
+  await handler(fakeReq({ url: '/api/health' }), res);
+  // No DATABASE_URL in the unit environment, so the readiness check must fail, not pretend.
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.body.ok, false);
+  assert.equal(res.body.checks.db.ok, false);
+});
+
+test('the status answer carries the CI block and the live check', async () => {
+  const res = fakeRes();
+  await handler(fakeReq({ url: '/api/ops/status' }), res);
+  assert.equal(res.statusCode, 200);
+  assert.ok(res.body.ci && typeof res.body.ci === 'object');
+  assert.ok(['ok', 'degraded'].includes(res.body.live.health));
 });
