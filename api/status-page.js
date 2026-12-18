@@ -2,9 +2,18 @@
 // GET /status - the status page, rendered here so it answers as a page on the deployed host.
 const { render } = require('../lib/status-page');
 
+const CFG = {
+  nameEn: 'Zaafaran Restaurant', nameAr: 'مطعم زعفران',
+  repo: 'https://github.com/moamen-altanahy/zaafaran-restaurant',
+  live: 'https://zaafaran-restaurant.vercel.app',
+  staging: process.env.STAGING_URL || '',
+  audit: { text: 'staff key on the kitchen routes, write rate limit, audit rows on every status change', evidence: 'https://github.com/moamen-altanahy/zaafaran-restaurant/blob/main/lib/hardening.js' },
+  seedQuery: 'select count(*)::int as n from dishes',
+};
+
 module.exports = async (req, res) => {
   try {
-    const html = await render('zaafaran', 'Zaafaran Restaurant', 'مطعم زعفران');
+    const html = await render(CFG);
     res.statusCode = 200;
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
