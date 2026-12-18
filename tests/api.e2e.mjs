@@ -80,8 +80,8 @@ await test('a valid order is stored with the totals the pricing rule says', asyn
   ownerToken = r.body.token;
 });
 
-await test('an order can be read back by its public id', async () => {
-  const r = await call('/api/order?id=' + encodeURIComponent(orderId));
+await test('an order can be read back by its public id, with its token', async () => {
+  const r = await call('/api/order?id=' + encodeURIComponent(orderId), { headers: { 'X-Order-Token': ownerToken } });
   if (r.status !== 200) throw new Error('status ' + r.status);
   if (r.body.order.public_id !== orderId) throw new Error('wrong order');
 });

@@ -32,8 +32,8 @@ jobs:
       APP_VERSION: '1.2.0'
       GIT_COMMIT: ${{ github.sha }}
       PORT: '3111'
-      THROTTLE_LIMIT: '10'
-      ORDER_THROTTLE_LIMIT: '5'
+      THROTTLE_LIMIT: '20'
+      ORDER_THROTTLE_LIMIT: '8'
       AUTH_SECRET: ci_secret_not_a_real_one
       THROTTLE_TTL_MS: '60000'
       ZAAFFARAN_STAFF_KEY: 'ci_staff_key_not_real'
