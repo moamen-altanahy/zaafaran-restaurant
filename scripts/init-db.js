@@ -41,6 +41,19 @@ CREATE TABLE IF NOT EXISTS order_items (
   line_total numeric(10,2) NOT NULL
 );
 CREATE INDEX IF NOT EXISTS orders_created_idx ON orders (created_at DESC);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id bigserial PRIMARY KEY,
+  at timestamptz NOT NULL DEFAULT now(),
+  actor text NOT NULL,
+  action text NOT NULL,
+  entity text NOT NULL,
+  entity_id text NOT NULL,
+  ip text,
+  request_id text,
+  detail jsonb
+);
+CREATE INDEX IF NOT EXISTS audit_log_at_idx ON audit_log (at DESC);
+CREATE INDEX IF NOT EXISTS audit_log_entity_idx ON audit_log (entity, entity_id);
 CREATE INDEX IF NOT EXISTS order_items_order_idx ON order_items (order_id);
 `;
 (async () => {

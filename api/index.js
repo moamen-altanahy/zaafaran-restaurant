@@ -3,6 +3,7 @@ const { computeTotals, ZONES, VAT_RATE, FREE_DELIVERY_MIN, MIN_ORDER } = require
 const { canTransition, nextStates, LABELS } = require('../lib/status');
 const H = require('../lib/hardening');
 const O = require('../lib/observability');
+const A = require('../lib/auth');
 
 // Values the health and status answers report, so a run can be tied to a commit.
 const APP_NAME = 'zaafaran';
@@ -167,6 +168,8 @@ async function stats() {
   return { totals: totalsQ.rows[0], top: topQ.rows, week: weekQ.rows, live: liveQ.rows[0], labels: LABELS };
 }
 
+// Ordering is the route an abuser would hammer, so it gets its own tighter budget.
+const orderLimiter = new H.WindowLimiter(Number(process.env.ORDER_THROTTLE_LIMIT || 5), Number(process.env.THROTTLE_TTL_MS || 60000));
 const writeLimiter = new H.WindowLimiter(Number(process.env.THROTTLE_LIMIT || 12), Number(process.env.THROTTLE_TTL_MS || 60 * 1000));
 
 // Screens that show customer phone numbers or move money-bearing orders.
@@ -178,6 +181,20 @@ function isStaffRoute(path, method, q) {
   return false;
 }
 
+
+// Every create, update and delete of a business object writes one row here: who, what, which
+// record, when, from where, and with which request id. It is read through the staff key only and
+// there is no route that edits or deletes a row.
+async function audit(actor, action, entity, entityId, req, rid, detail) {
+  try {
+    await query(
+      'INSERT INTO audit_log (actor, action, entity, entity_id, ip, request_id, detail) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [actor, action, entity, String(entityId), H.clientKey(req), rid, detail ? JSON.stringify(detail) : null],
+    );
+  } catch (e) {
+    O.log('error', 'audit_write_failed', { requestId: rid, action, entity, error: String((e && e.message) || e) });
+  }
+}
 
 // Readiness: the database is checked on every call, so a green dot means the dependency answers.
 async function health(res, rid) {
@@ -238,6 +255,13 @@ async function handle(req, res) {
     if (isStaffRoute(path, method, q) && !H.isStaff(req, q)) {
       return fail(res, 401, 'محتاج مفتاح المطبخ (X-Staff-Key)');
     }
+    if (path[0] === 'audit' && method === 'GET') {
+      if (!H.isStaff(req, q)) return fail(res, 401, 'سجل التدقيق للمسؤولين بس (X-Staff-Key)');
+      const { rows } = await query(
+        'SELECT at, actor, action, entity, entity_id, ip, request_id, detail FROM audit_log ORDER BY at DESC LIMIT 50',
+      );
+      return json(res, 200, { entries: rows });
+    }
     if (path[0] === 'config') return cachedJson(req, res, { zones: ZONES, vat_rate: VAT_RATE, free_delivery_min: FREE_DELIVERY_MIN, min_order: MIN_ORDER, labels: LABELS });
     if (path[0] === 'menu' && method === 'GET') return cachedJson(req, res, { dishes: await getMenu() });
     if (path[0] === 'stats' && method === 'GET') return json(res, 200, H.pickSection(await stats(), q.get('section')));
@@ -249,14 +273,26 @@ async function handle(req, res) {
         return json(res, 200, { orders: rows });
       }
       if (method === 'POST' && path.length === 1) {
+        const orderGate = orderLimiter.check('order:' + H.clientKey(req));
+        if (!orderGate.ok) {
+          res.setHeader('Retry-After', String(orderGate.retryAfter));
+          return fail(res, 429, 'عدد الطلبات كبير، استنى ' + orderGate.retryAfter + ' ثانية وجرب تاني');
+        }
         const body = await readBody(req);
         const order = await createOrder(body);
         const detail = await orderDetail(order.public_id);
-        return json(res, 201, { order: detail });
+        await audit('customer', 'create', 'order', order.public_id, req, rid, { total: order.total, zone: order.zone });
+        // The token is how the customer finds this order again; the public id alone is not access.
+        const token = A.sign({ kind: 'order', id: order.public_id });
+        return json(res, 201, { order: detail, token });
       }
       if (method === 'GET' && path.length === 2) {
         const detail = await orderDetail(path[1]);
         if (!detail) return fail(res, 404, 'مفيش طلب بالرقم ده');
+        const token = req.headers['x-order-token'] || q.get('token') || '';
+        if (!A.owns(token, 'order', path[1]) && !H.isStaff(req, q)) {
+          return fail(res, 403, 'الطلب ده مش بتاعك');
+        }
         return json(res, 200, { order: detail });
       }
       if (method === 'POST' && path.length === 3 && path[2] === 'status') {
@@ -269,6 +305,7 @@ async function handle(req, res) {
           return fail(res, 409, `مش مسموح ننقل الطلب من "${LABELS[from]}" إلى "${LABELS[to] || to}". المسموح: ${nextStates(from).map(s => LABELS[s]).join(' أو ') || 'لا شيء'}`);
         }
         const { rows: [updated] } = await query('UPDATE orders SET status = $1, updated_at = now() WHERE id = $2 RETURNING *', [to, rows[0].id]);
+        await audit('staff', 'update', 'order', path[1], req, rid, { from, to });
         return json(res, 200, { order: updated });
       }
     }

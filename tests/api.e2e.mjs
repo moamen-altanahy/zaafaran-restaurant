@@ -26,6 +26,7 @@ async function call(path, options = {}) {
 let dishA;
 let dishB;
 let orderId;
+let ownerToken;
 
 await test('health answers 200 with the database check', async () => {
   const r = await call('/api/health');
@@ -76,12 +77,55 @@ await test('a valid order is stored with the totals the pricing rule says', asyn
   if (Number(order.subtotal) !== sub) throw new Error('subtotal ' + order.subtotal + ' != ' + sub);
   if (order.items.length !== 2) throw new Error('items not stored');
   orderId = order.public_id;
+  ownerToken = r.body.token;
 });
 
 await test('an order can be read back by its public id', async () => {
   const r = await call('/api/order?id=' + encodeURIComponent(orderId));
   if (r.status !== 200) throw new Error('status ' + r.status);
   if (r.body.order.public_id !== orderId) throw new Error('wrong order');
+});
+
+let otherToken;
+await test('a second customer order gets its own token', async () => {
+  const r = await call('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify({
+      items: [{ dish_id: dishA.id, qty: 1 }],
+      zone: 'maadi',
+      customer_name: 'عميل تاني',
+      phone: '01000000002',
+      address: 'شارع الاختبار 20',
+    }),
+  });
+  if (r.status !== 201) throw new Error('status ' + r.status + ' ' + JSON.stringify(r.body));
+  otherToken = r.body.token;
+  if (!otherToken) throw new Error('no token issued with the order');
+});
+
+await test("another customer's order is refused with 403", async () => {
+  const r = await call('/api/order?id=' + encodeURIComponent(orderId), { headers: { 'X-Order-Token': otherToken } });
+  if (r.status !== 403) throw new Error('status ' + r.status + ' (expected a refusal)');
+});
+
+await test('the owner still reads their own order with the token', async () => {
+  const r = await call('/api/order?id=' + encodeURIComponent(orderId), { headers: { 'X-Order-Token': ownerToken } });
+  if (r.status !== 200) throw new Error('status ' + r.status);
+});
+
+await test('the audit log is refused without the staff key', async () => {
+  const r = await call('/api/audit');
+  if (r.status !== 401) throw new Error('status ' + r.status);
+});
+
+await test('the audit log records the writes, with who and which record', async () => {
+  const r = await call('/api/audit', { headers: staffKey ? { 'X-Staff-Key': staffKey } : {} });
+  if (r.status !== 200) throw new Error('status ' + r.status);
+  const entries = r.body.entries || [];
+  const created = entries.find((e) => e.entity === 'order' && e.entity_id === orderId && e.action === 'create');
+  if (!created) throw new Error('no create row for the order in the audit log');
+  if (!created.request_id) throw new Error('audit row has no request id');
+  console.log('SECURITY: refusal proven and audit row present');
 });
 
 await test('the order moves through its states in order', async () => {
@@ -142,7 +186,7 @@ await test('an unknown route answers 404', async () => {
   if (r.status !== 404) throw new Error('status ' + r.status);
 });
 
-await test('the write limiter answers 429 once the budget is spent', async () => {
+await test('ordering has its own tighter limit and answers 429', async () => {
   let limited = 0;
   for (let i = 0; i < 8; i++) {
     const r = await call('/api/orders', { method: 'POST', body: JSON.stringify({ items: [], zone: 'maadi' }) });
