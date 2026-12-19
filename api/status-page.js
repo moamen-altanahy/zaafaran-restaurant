@@ -7,7 +7,9 @@ const CFG = {
   repo: 'https://github.com/moamen-altanahy/zaafaran-restaurant',
   live: 'https://zaafaran-restaurant.vercel.app',
   staging: process.env.STAGING_URL || '',
-  audit: { text: 'staff key on the kitchen routes, write rate limit, audit rows on every status change', evidence: 'https://github.com/moamen-altanahy/zaafaran-restaurant/blob/main/lib/hardening.js' },
+  dataPath: '/api/menu',
+  cacheText: "cache: HTTP 60 s with stale-while-revalidate on the read endpoints",
+  auditText: "staff key on the kitchen routes, write rate limit",
   seedQuery: 'select count(*)::int as n from dishes',
 };
 
