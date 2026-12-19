@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS orders (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS note text;
 CREATE TABLE IF NOT EXISTS order_items (
   id bigserial PRIMARY KEY,
   order_id bigint NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
@@ -41,6 +42,12 @@ CREATE TABLE IF NOT EXISTS order_items (
   line_total numeric(10,2) NOT NULL
 );
 CREATE INDEX IF NOT EXISTS orders_created_idx ON orders (created_at DESC);
+CREATE TABLE IF NOT EXISTS company_limits (
+  key text PRIMARY KEY,
+  value numeric NOT NULL,
+  note_ar text,
+  note_en text
+);
 CREATE TABLE IF NOT EXISTS audit_log (
   id bigserial PRIMARY KEY,
   at timestamptz NOT NULL DEFAULT now(),
