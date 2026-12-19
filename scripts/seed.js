@@ -46,8 +46,8 @@ async function countTable(c, table) {
   // The ugly rows a company would test before trusting the numbers: the boundaries, a cancelled
   // order, and a dish at the edge of the price range. Every one is idempotent.
   const edgeDishes = [
-    { slug: 'edge-free-item', name_ar: 'صنف تجريبي بسعر صفر', name_en: 'Boundary: zero-price item', category: 'اختبار', price: 0, description: 'أقل سعر ممكن: صفر', ingredients: '[]', prep_minutes: 1 },
-    { slug: 'edge-max-price', name_ar: 'صنف تجريبي بأقصى سعر', name_en: 'Boundary: highest price', category: 'اختبار', price: 9999, description: 'أقصى سعر في القائمة', ingredients: '[]', prep_minutes: 240 }
+    { slug: 'edge-free-item', name_ar: 'صنف تجريبي بسعر صفر', name_en: 'Boundary: zero-price item', category: 'اختبار', price: 0, description: 'أقل سعر ممكن: صفر', ingredients: [], prep_minutes: 1 },
+    { slug: 'edge-max-price', name_ar: 'صنف تجريبي بأقصى سعر', name_en: 'Boundary: highest price', category: 'اختبار', price: 9999, description: 'أقصى سعر في القائمة', ingredients: [], prep_minutes: 240 }
   ];
   for (const d of edgeDishes) {
     await c.query(
