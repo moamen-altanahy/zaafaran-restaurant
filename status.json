@@ -1,28 +1,35 @@
 {
   "generated": true,
-  "generatedAt": "2026-12-18T11:14:49.053Z",
-  "commit": "e5c98ba8ceca8c59f2ce64766b80cffd4bd02008",
+  "generatedAt": "2026-12-19T00:06:13.886Z",
+  "commit": "f4bd949a3fb361a24d2896fe2d1ec690e1e730a3",
   "branch": "main",
-  "runId": "50283562045",
-  "runUrl": "https://github.com/moamen-altanahy/zaafaran-restaurant/actions/runs/50283562045",
+  "runId": "50415364052",
+  "runUrl": "https://github.com/moamen-altanahy/zaafaran-restaurant/actions/runs/50415364052",
   "tests": {
-    "unit": 24,
+    "unit": 29,
     "integration": 0,
-    "e2e": 15,
-    "total": 39,
-    "passed": 39,
+    "e2e": 23,
+    "total": 52,
+    "passed": 52,
     "failed": 0
   },
   "coverage": {
-    "statements": 75.25,
-    "branches": 68.07,
-    "functions": 82.85,
-    "lines": 75.25
+    "statements": 69.64,
+    "branches": 66.66,
+    "functions": 78.57,
+    "lines": 69.64
   },
   "load": {
-    "p95Ms": 26.8,
+    "p95Ms": 17,
     "requests": 200,
     "errors": 0
+  },
+  "security": {
+    "proven": true
+  },
+  "restore": {
+    "proven": true,
+    "tables": 3
   },
   "whatsNew": [
     "CI: every push runs the test suite with coverage and writes the numbers on this page",
