@@ -326,6 +326,23 @@ async function handle(req, res) {
       return json(res, 200, { entries: rows });
     }
     if (path[0] === 'config') return cachedJson(req, res, { zones: ZONES, vat_rate: VAT_RATE, free_delivery_min: FREE_DELIVERY_MIN, min_order: MIN_ORDER, labels: LABELS });
+    if (path[0] === 'limits' && method === 'GET') {
+      // The limits the app enforces, read from the database the seed fills. The configuration is
+      // the fallback for a database that has not been seeded yet, and the answer says which it is.
+      let rows = [];
+      try {
+        ({ rows } = await query('SELECT key, value, note_ar, note_en FROM company_limits ORDER BY key'));
+      } catch (e) { rows = []; }
+      if (rows.length) return cachedJson(req, res, { source: 'database', limits: rows });
+      return cachedJson(req, res, {
+        source: 'configuration',
+        limits: [
+          { key: 'min_order', value: MIN_ORDER, note_en: 'minimum order value before delivery' },
+          { key: 'free_delivery_min', value: FREE_DELIVERY_MIN, note_en: 'order value that makes delivery free' },
+          { key: 'vat_rate', value: VAT_RATE, note_en: 'VAT rate' }
+        ]
+      });
+    }
     if (path[0] === 'menu' && method === 'GET') return cachedJson(req, res, { dishes: await getMenu() });
     if (path[0] === 'stats' && method === 'GET') return json(res, 200, H.pickSection(await stats(), q.get('section')));
     if (path[0] === 'orders') {
