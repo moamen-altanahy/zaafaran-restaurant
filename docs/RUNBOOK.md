@@ -1,57 +1,68 @@
-# Runbook
+# Runbook — Zaafaran restaurant ordering
 
-## Check the service
+## 1. Check the service
 
 ```bash
-curl -s https://zaafaran-restaurant.vercel.app/api/health | jq .          # 200 and checks.db.ok true
-curl -s https://zaafaran-restaurant.vercel.app/api/ops/status | jq .live   # what the status page reads
-curl -s https://zaafaran-restaurant.vercel.app/status.html | head -5       # the page a stranger opens
+curl -s https://zaafaran-restaurant.vercel.app/health | jq .
+curl -s https://zaafaran-restaurant.vercel.app/api/menu | jq '.dishes | length'
 ```
 
-## Run it locally
+`/health` checks the database; the menu endpoint returns 27 dishes, the fastest proof that the seed landed.
+
+## 2. Run it locally
 
 ```bash
 npm ci
-export DATABASE_URL=postgres://user:pass@host:5432/db
-npm run db:init && npm run db:seed
-npm test                 # unit tests
-npm run dev              # http://localhost:3111
-npm run e2e              # end-to-end suite against a running instance
+export DATABASE_URL="postgresql://user:pass@host/db"
+node scripts/init-db.js && node scripts/seed.js
+node server.js          # http://127.0.0.1:3000
 ```
 
-## Run the tests the way CI does
+## 3. Environment
+
+| Variable | Meaning |
+| --- | --- |
+| `DATABASE_URL` | Postgres connection string, required |
+| `RATE_LIMIT` | request budget per client |
+| `APP_VERSION` | reported on `/health` |
+
+## 4. Tests, the way CI runs them
 
 ```bash
-npm run test:coverage
-LOAD_URL=http://127.0.0.1:3111/api/menu npm run load
-DRILL_TABLES="dishes,orders,order_items" npm run drill
-npm run status -- --coverage coverage/coverage-summary.json --node-test-log test.log \
-  --load load-results.json --e2e-log e2e.log --whats-new docs/whats-new.json --out status.json
+npm test                       # pricing, status and API tests with coverage
+node tests/api.e2e.mjs         # end-to-end against a running app
+node scripts/load-test.mjs     # 200 requests
+node scripts/status-report.mjs # writes status.json
 ```
 
-## Deploy
+## 5. Deploy
 
-- `main` deploys production, `staging` deploys the staging URL, both after the tests pass.
-- After a deploy: check `/api/health` and `/status.html` on the new URL before saying it is live.
+Push to `main`; Vercel deploys the functions. `DATABASE_URL` comes from the project settings.
 
-## Backup and restore
+## 6. Rollback
+
+Revert the commit and push. Orders live in Postgres; a code rollback does not move them, so an order placed by the previous
+version keeps its id and its status.
+
+## 7. Backup and restore
 
 ```bash
-pg_dump "$DATABASE_URL" -Fc -f backup-$(date +%F).dump
-DRILL_TABLES="dishes,orders,order_items" node scripts/backup-restore-drill.mjs   # restore into scratch, compare counts
-pg_restore --clean --no-owner -d "$DATABASE_URL" backup-YYYY-MM-DD.dump
+pg_dump "$DATABASE_URL" -Fc > zaafaran-$(date +%F).dump
+pg_restore -d "$DATABASE_URL" --clean --if-exists zaafaran-$(date +%F).dump
 ```
 
-## When something is wrong
+No drill result is recorded in `status.json` for this project; the export is the only backup that exists.
 
-| Symptom | First check | Then |
+## 8. When something looks wrong
+
+1. `GET /health` — the database check.
+2. `GET /api/menu` — an empty list means the seed did not run.
+3. `GET /api/orders/:id` — one order with its lines and its total.
+4. Take the request id from the response headers and grep the logs.
+
+| Symptom | Likely cause | What to do |
 | --- | --- | --- |
-| `/api/health` 503 | the `checks` object | is `DATABASE_URL` set? is the database awake? |
-| status page shows old numbers | the last run on `main` | did the `[skip ci]` status commit land? |
-| 429 on normal use | `THROTTLE_LIMIT` | raise it, or narrow the route's own limit |
-| slow responses | the load test p95 and the access log's `ms` | missing index, or a cold start |
-
-## Access and secrets
-
-`DATABASE_URL` lives in the host's environment variables and in the CI service container only.
-The staff key (`ZAAFFARAN_STAFF_KEY`) lives in the host environment; unset means the staff screens are open for the public demo.
+| Order refused | below the 60 EGP minimum, or a dish is unavailable | check the response body; both are stated rules |
+| Total differs from the cart | the server priced it; the browser only displayed an estimate | the server's number is the order |
+| Status change refused | the transition is outside the machine | use the next allowed state |
+| Report empty | no orders that day | check the date filter |

@@ -1,52 +1,63 @@
-# Architecture
+# Architecture — Zaafaran restaurant ordering
 
-**What it is.** Zaafaran Restaurant (مطعم زعفران) is a small business application with a serverless API
-and a Postgres database behind it. A visitor opens the page, the page calls the API, the API reads and
-writes the database.
+**What it is.** A full ordering system for a restaurant: menu, cart, a bill computed on the server, orders stored in
+PostgreSQL, a kitchen screen that moves an order through its states, and a daily sales report. The menu is 27 dishes with
+real names, ingredient lists and photos from TheMealDB; the prices are the restaurant's own list in EGP.
 
-**Live.** https://zaafaran-restaurant.vercel.app · **Staging.** set by the staging branch deploy · **Health.** `https://zaafaran-restaurant.vercel.app/api/health` ·
-**Status.** `https://zaafaran-restaurant.vercel.app/status.html` · **API docs.** the route list in this file and `README.md`
+**Live.** https://zaafaran-restaurant.vercel.app · **Code.** https://github.com/moamen-altanahy/zaafaran-restaurant
 
 ## Components
 
 | Layer | Technology | Why |
 | --- | --- | --- |
-| API | Node 22 serverless functions (`api/index.js` and one thin file per route) | one handler, no framework to keep patched |
-| Database | PostgreSQL (hosted, connection string in `DATABASE_URL`) | real rows, real constraints, real transactions |
-| Frontend | plain HTML/CSS/JS in the repository root | loads fast, no build step to break |
-| Hosting | Vercel for the API, GitHub Pages for the static copy of the page | free tier, both deploy from the same repository |
-| CI | GitHub Actions with a `postgres:16` service | the suite runs against a real database, not a mock |
+| Money rules | `lib/pricing.js`, pure functions | subtotal, 14% VAT, delivery by zone, free delivery over 300 EGP and a 60 EGP minimum are what a customer argues about |
+| Order states | `lib/status.js` | a strict state machine, so an order cannot go backwards |
+| API | Node 22 serverless functions (`api/`) plus `server.js` locally | one deploy unit per route, a plain server for the tests |
+| Data | PostgreSQL (Neon) | orders, their lines and the stock they consume |
+| Frontend | vanilla HTML/CSS/JS, no build step | one deploy, works on a phone; the cart lives in localStorage and the order lives in Postgres |
 
-## Request path
+## Pricing rules
 
-1. The browser loads the page (GitHub Pages, or the Vercel copy) and calls the API.
-2. `api/index.js` gives the request an id, sets the security headers, applies the write rate limit,
-   then routes by path.
-3. Routes that move money-bearing records check the staff key before touching the database.
-4. `lib/db.js` runs the query on one pooled connection; a cold database is retried instead of failing.
-5. Every response carries `X-Request-ID` and `X-Response-Time-ms`, and one JSON log line is written
-   with the same id, the status and the duration.
+```
+subtotal        sum of line price x quantity, priced on the server from its own menu table
+VAT             14% of the subtotal
+delivery fee    by zone, free above 300 EGP
+minimum order   60 EGP
+order id        ZF-YYMMDD-0001, from a sequence
+status          placed -> confirmed -> preparing -> ready -> delivered, cancelled only before preparing
+```
 
 ## Data model
 
-Tables: dishes,orders,order_items. The rules that must never break live in the database and in the tests:
-quantities are integers, money is `numeric` (never a float), and a write that changes several rows
-runs inside one transaction.
+| Table | Carries |
+| --- | --- |
+| `dishes` | name, description, ingredients, photo, price, availability |
+| `orders` | public id, customer, zone, subtotal, VAT, delivery, total, status |
+| `order_items` | dish, quantity, unit price at the time of the order |
+| `audit_log` | writes, with the request id |
+| `error_events` | browser and server errors |
+
+Invariants: the total is computed on the server and the browser only displays it; an order keeps the unit price it was
+placed at; a status change outside the machine is refused; reports are SQL aggregates over stored orders.
+
+## Routes
+
+- `GET /api/menu`, `POST /api/orders`, `GET /api/orders/<public-id>`, `POST /api/orders/:id/status`
+- `GET /api/reports/daily`, `GET /health`, `GET /status`, `POST /api/errors`, `GET /api/errors/summary`
 
 ## Where the numbers on the status page come from
 
-| Number | Source |
-| --- | --- |
-| test count | the `node --test` summary in `test.log`, parsed by `scripts/status-report.mjs` |
-| coverage | `coverage/coverage-summary.json` from `c8` |
-| last CI run | `GITHUB_RUN_ID`, `GITHUB_SHA` and the run URL written into `status.json` by that run |
-| response time | the load test's p95 in `load-results.json`, plus the live round trip measured by the page |
-| health | a live `select 1` against the database on every call |
+CI runs the pricing and status tests plus the API tests with coverage, starts the app, runs the end-to-end script and the
+load test (200 requests), then writes `status.json`, which `/status` renders. The committed run records 52 tests passed, 0
+failed, coverage of 69.64% statements (66.66% branches) and a p95 of 26.7 ms over 200 requests with 0 errors.
 
 ## Known limits
 
-- The rate limiter is in-process, so on a serverless host the effective limit is per warm instance,
-  not global. The number is still real; the scope is smaller than a shared limiter.
-- No managed backups on the free tier: the backup story is the restore drill in CI plus a scheduled
-  export, and the drill output is the evidence.
-- Serverless cold starts show up in the p95 of the first requests after idle.
+- **The live URL is not serving right now.** `https://zaafaran-restaurant.vercel.app` answered HTTP 404 from Vercel on
+  20 December 2026 at 02:17 EET (server: Vercel, body: "not found"). The project exists but no deployment answers on that
+  hostname, so the link must not be presented as live until it is rebuilt and checked.
+
+- Coverage is 69.6% on statements; the front-end script is not covered by the suite.
+- No restore drill recorded for the database.
+- Dish photos and names come from TheMealDB; the price list is the restaurant's own, and the restaurant is a demo brand.
+- No staging deployment with its own database.

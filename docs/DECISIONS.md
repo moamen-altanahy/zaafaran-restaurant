@@ -1,69 +1,44 @@
-# Technical decisions
+# Technical decisions — Zaafaran restaurant
 
-## D-001 — The status numbers are a generated file, never typed by hand
+## D-001 — The bill is computed on the server
 
-**Chosen:** `scripts/status-report.mjs` reads the test, coverage, load and e2e output of the run and
-writes `status.json`; the workflow commits it back with `[skip ci]`.
-**Rejected:** numbers in the HTML.
-**Why:** a number a person can type drifts from the truth, and then every other claim is worth less.
-**Cost:** the workflow needs write permission to push that commit.
+**Chosen.** `lib/pricing.js` computes subtotal, 14% VAT, the zone delivery fee, the free-delivery threshold and the minimum
+order; the browser displays the result.
+**Rejected.** A cart that computes its own total and posts it.
+**Why.** A client-computed total is a total a customer can edit; every price has to come from the server's menu table.
+**Cost.** The cart needs a round trip to price a change, and the tests cover rules rather than a component.
 
-## D-002 — The health endpoint checks the database
+## D-002 — An order keeps the price it was placed at
 
-**Chosen:** `/api/health` runs `select 1` on every call and answers 503 when it fails, with the
-per-check timing in the body.
-**Rejected:** a static `{"ok":true}`.
-**Why:** a health check that cannot fail is decoration.
-**Cost:** a health poll costs one database round trip.
+**Chosen.** `order_items` stores the unit price at the time of the order.
+**Rejected.** Joining to the live menu for historical orders.
+**Why.** A price change must not rewrite yesterday's invoice.
+**Cost.** A menu correction cannot be applied retroactively, which is correct and occasionally annoying.
 
-## D-003 — Rate limits come from the environment
+## D-003 — A strict status machine
 
-**Chosen:** `THROTTLE_LIMIT` and `THROTTLE_TTL_MS`; CI raises the limit for the suite.
-**Rejected:** a constant in the code.
-**Why:** the same code has to be strict in production and usable in a test run.
-**Cost:** a misconfigured environment silently loosens the limit, so the runbook names the variables.
+**Chosen.** `placed -> confirmed -> preparing -> ready -> delivered`, with cancellation only before preparing; anything else
+is refused.
+**Rejected.** A free-text status the kitchen can set to anything.
+**Why.** A kitchen screen with five buttons is only useful if the order cannot skip a step or go backwards.
+**Cost.** A mistaken status needs a correction path, and there is no reopen in the machine.
 
-## D-004 — Backups are proven by a restore
+## D-004 — Reports are SQL aggregates
 
-**Chosen:** `scripts/backup-restore-drill.mjs` dumps the database, restores into a scratch database,
-compares row counts table by table, drops the scratch database. It runs in CI on every push to main.
-**Rejected:** claiming managed backups the free tier does not provide.
-**Why:** a dump that was never restored is not a backup.
-**Cost:** the drill needs a second database's worth of space in the CI database.
+**Chosen.** Today's revenue, average order, VAT due, top dishes and the last seven days are computed from the stored orders.
+**Rejected.** A daily totals table.
+**Why.** One source of truth; a totals row drifts the first time an order is cancelled.
+**Cost.** Each report run aggregates over the order rows.
 
-## D-005 — Staging is a second deployment with its own data
+## D-005 — Numbers on the status page come from the run
 
-**Chosen:** the `staging` branch deploys the same code to its own URL against its own database.
-**Rejected:** pointing a "staging" link at production.
-**Why:** the portfolio contract asks for a URL a stranger can open and a health endpoint that answers
-without a login, while the production data stays clean for the demo.
-
-## D-006 — Error tracking is internal
-
-**Chosen:** the browser posts uncaught errors to the API, the row keeps message, stack, url, user
-agent and request id; the status page shows the count.
-**Rejected:** a third-party error service with an account and a paid tier.
-**Why:** same information at this scale, nothing leaves the deployment.
+**Chosen.** `status.json` is written from the test, e2e and load outputs.
+**Rejected.** Typed numbers.
+**Why.** The page must describe the deployed code, including a coverage of 69.6% that is not flattering.
+**Cost.** CI needs write permission, and the commit carrying the numbers deploys.
 
 ## Limits of the free tier
 
-- In-process rate limiter: per warm instance, not global.
-- No managed database backups: the restore drill plus a scheduled export is the backup story.
-- Cold starts on the serverless host: the p95 includes them, and it is reported as measured.
-
-## Two findings that do not apply here, and why
-
-- **A host allowlist for the staging hostname.** Django and Flask validate the `Host` header; this
-  service does not. It is FastAPI, which accepts any host and is protected by the platform's routing
-  and the security headers this project sets, so there is no `ALLOWED_HOSTS` to extend. If a host
-  check is ever added, the staging hostname has to be in it.
-- **Setting the seed account's password on every run.** This project has no user accounts and no
-  passwords, so there is no seed account that could silently become unusable.
-
-## Deploy budget
-
-The host allows one hundred deployments a day across the whole programme, and a deploy hook and
-a git push spend the same allowance. That is why this repository deploys once per project per
-day, from a push to `main` (production) or `staging` (staging), and only when the work is
-batched. No deploy is spent to look at a setting or a route: a change is checked locally or it
-shows up on the next real deploy.
+- No restore drill recorded.
+- No staging deployment with its own database.
+- The front-end script is not covered by the suite, which is why statement coverage is 69.6%.
