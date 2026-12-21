@@ -1,10 +1,10 @@
 {
   "generated": true,
-  "generatedAt": "2026-12-21T09:37:03.089Z",
-  "commit": "49ab8af3386d0b4252204cdef8146c12a78c8342",
+  "generatedAt": "2026-12-21T09:38:31.023Z",
+  "commit": "e6cfe2eea004cc0f240754b8ae139647aa00bc89",
   "branch": "main",
-  "runId": "50771502426",
-  "runUrl": "https://github.com/moamen-altanahy/zaafaran-restaurant/actions/runs/50771502426",
+  "runId": "50771761443",
+  "runUrl": "https://github.com/moamen-altanahy/zaafaran-restaurant/actions/runs/50771761443",
   "tests": {
     "unit": 42,
     "integration": 0,
@@ -17,13 +17,13 @@
   },
   "coverage": {
     "files": 8,
-    "statements": 75.24,
-    "branches": 63.63,
+    "statements": 75.37,
+    "branches": 63.26,
     "functions": 80,
-    "lines": 75.24
+    "lines": 75.37
   },
   "load": {
-    "p95Ms": 28.4,
+    "p95Ms": 25.1,
     "requests": 200,
     "errors": 0
   },
@@ -34,6 +34,12 @@
     "proven": true,
     "tables": 3
   },
+  "docs": [
+    "ARCHITECTURE.md",
+    "DECISIONS.md",
+    "API.md",
+    "RUNBOOK.md"
+  ],
   "staging": "https://zaafaran-restaurant-staging.vercel.app",
   "whatsNew": [
     "CI: every push runs the test suite with coverage and writes the numbers on this page",
