@@ -1,10 +1,10 @@
 {
   "generated": true,
-  "generatedAt": "2026-12-21T09:38:31.023Z",
-  "commit": "e6cfe2eea004cc0f240754b8ae139647aa00bc89",
+  "generatedAt": "2026-12-21T13:06:23.585Z",
+  "commit": "d7af8be91a37020be7f4eb4d5e6ea8f42989bd07",
   "branch": "main",
-  "runId": "50771761443",
-  "runUrl": "https://github.com/moamen-altanahy/zaafaran-restaurant/actions/runs/50771761443",
+  "runId": "50807032436",
+  "runUrl": "https://github.com/moamen-altanahy/zaafaran-restaurant/actions/runs/50807032436",
   "tests": {
     "unit": 42,
     "integration": 0,
@@ -23,7 +23,7 @@
     "lines": 75.37
   },
   "load": {
-    "p95Ms": 25.1,
+    "p95Ms": 22.8,
     "requests": 200,
     "errors": 0
   },
