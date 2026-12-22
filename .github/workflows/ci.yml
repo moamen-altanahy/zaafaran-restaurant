@@ -163,3 +163,6 @@ jobs:
           fi
           npx --yes vercel@latest pull --yes --environment=production --token "$VERCEL_TOKEN"
           npx --yes vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
+
+# the deploy job below is the only production deployer for this project: the host-side build is skipped
+# so a push cannot ship a bundle whose status.json names an earlier commit.
