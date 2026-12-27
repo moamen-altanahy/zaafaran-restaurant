@@ -87,7 +87,7 @@ test('a phone number the API refuses is shown to the customer, not swallowed', a
   await expect(page.locator('.err')).toContainText('رقم موبايل');
 });
 
-test('the kitchen board shows the active order and moves it forward', async ({ page, request }) => {
+test('the kitchen board shows the active order, and a locked deployment refuses the move', async ({ page, request }) => {
   // one order to work with, created through the API the page itself calls
   const menu = await request.get('/api/menu');
   const dishes = (await menu.json()).dishes as { id: number; price: number }[];
@@ -105,13 +105,29 @@ test('the kitchen board shows the active order and moves it forward', async ({ p
   expect(created.status()).toBe(201);
   const order = (await created.json()).order as { public_id: string };
 
+  // Is this deployment locked? A move with no target state answers 409 on an open deployment
+  // and 401 when ZAAFFARAN_STAFF_KEY is set, which is exactly the difference to test around.
+  const probe = await request.post(`/api/status?id=${encodeURIComponent(order.public_id)}`, { data: { to: '' } });
+  const locked = probe.status() === 401;
+  expect([401, 409]).toContain(probe.status());
+
   await page.goto('/?tab=kitchen');
   await expect(page.getByRole('heading', { name: 'المطبخ' })).toBeVisible();
   const card = page.locator('.kcard', { hasText: order.public_id });
   await expect(card).toBeVisible();
+  await expect(card.getByRole('button', { name: 'ابدأ التحضير' })).toBeVisible();
 
-  await card.getByRole('button', { name: 'ابدأ التحضير' }).click();
-  await expect(page.locator('.kcard', { hasText: order.public_id })).toContainText('قيد التحضير');
+  if (locked) {
+    // The kitchen screen is staff-only here: the page still shows the board, and the move it
+    // offers is refused by the API. Both halves are the product's behaviour, so both are checked.
+    const refused = await request.post(`/api/status?id=${encodeURIComponent(order.public_id)}`, { data: { to: 'preparing' } });
+    expect(refused.status()).toBe(401);
+    await card.getByRole('button', { name: 'ابدأ التحضير' }).click();
+    await expect(page.locator('.toast')).toContainText('مفتاح');
+  } else {
+    await card.getByRole('button', { name: 'ابدأ التحضير' }).click();
+    await expect(page.locator('.kcard', { hasText: order.public_id })).toContainText('قيد التحضير');
+  }
 });
 
 test('the status page renders the nine-point standard', async ({ page }) => {
