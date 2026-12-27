@@ -1,6 +1,7 @@
-const h = require('./index.js');
+"use strict";
+const handler = require("./index");
 module.exports = (req, res) => {
-  const id = (req.query && req.query.id) || '';
-  req.url = '/api/orders/' + encodeURIComponent(id);
-  return h(req, res);
+    const id = (req.query && req.query.id) || '';
+    req.url = '/api/orders/' + encodeURIComponent(id);
+    return handler(req, res);
 };
