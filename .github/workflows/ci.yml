@@ -75,7 +75,18 @@ jobs:
       - name: Browser end-to-end suite (Playwright)
         # No BASE_URL: the Playwright config starts its own server on its own port, so the
         # browser suite has its own rate-limit budget instead of sharing the API suite's.
-        run: npx playwright test
+        # A failure is printed and raised as an annotation, so it can be read without the log.
+        run: |
+          set +e
+          npx playwright test > pw.log 2>&1
+          code=$?
+          tail -80 pw.log
+          if [ "$code" -ne 0 ]; then
+            grep -E '✘|Error:|Timed out|expect\(|Received' pw.log | head -15 | while IFS= read -r line; do
+              echo "::error title=playwright::${line//\%/%25}"
+            done
+          fi
+          exit "$code"
       - name: Load test (p95 budget 2000 ms)
         env:
           LOAD_URL: http://127.0.0.1:3111/api/menu
