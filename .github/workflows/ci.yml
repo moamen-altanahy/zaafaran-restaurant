@@ -208,7 +208,16 @@ jobs:
             echo "No VERCEL_TOKEN secret yet: the host deploys from the repository itself."
             exit 0
           fi
-          npx --yes vercel@latest pull --yes --environment=production --token "$VERCEL_TOKEN"
+          set +e
+          npx --yes vercel@latest pull --yes --environment=production --token "$VERCEL_TOKEN" > /tmp/pull.log 2>&1
+          pull=$?
+          if [ "$pull" -ne 0 ]; then
+            tail -40 /tmp/pull.log
+            grep -E 'Error|error|not found|Unauthorized|Forbidden' /tmp/pull.log | head -8 | while IFS= read -r line; do
+              echo "::error title=vercel-pull::${line//\%/%25}"
+            done
+            exit "$pull"
+          fi
           # The host refuses a deploy when the account's daily allowance is spent. That is not a
           # test failure and it does not change what is serving, so it is reported as a warning and
           # the run stays green; any other deploy error still fails the job.
@@ -225,6 +234,10 @@ jobs:
               } >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
+            tail -40 /tmp/deploy.log
+            grep -E 'Error|error|limit|quota|Unauthorized|Forbidden' /tmp/deploy.log | head -8 | while IFS= read -r line; do
+              echo "::error title=vercel-deploy::${line//\%/%25}"
+            done
             exit "$code"
           fi
 
