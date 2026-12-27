@@ -45,9 +45,14 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci
-      - name: Unit tests with coverage
+      - name: Build the TypeScript sources
         run: |
-          npx c8 --reporter=json-summary --reporter=text node --test tests/*.test.js > test.log 2>&1 || { tail -60 test.log; exit 1; }
+          npm run typecheck
+          npm run build
+      - name: Unit tests with coverage (Jest)
+        run: |
+          npx jest --coverage --coverageReporters=json-summary --coverageReporters=text \
+            --json --outputFile=test-results.json > test.log 2>&1 || { tail -60 test.log; exit 1; }
           tail -25 test.log
       - name: Database schema and seed data
         run: |
@@ -61,10 +66,16 @@ jobs:
             sleep 2
           done
           echo "app did not become healthy"; tail -60 /tmp/app.log; exit 1
-      - name: End-to-end suite against the running app
+      - name: API end-to-end suite against the running app
         run: |
           set -eo pipefail
           node tests/api.e2e.mjs http://127.0.0.1:3111 2>&1 | tee e2e.log
+      - name: Install the browser for the UI suite
+        run: npx playwright install --with-deps chromium
+      - name: Browser end-to-end suite (Playwright)
+        env:
+          BASE_URL: http://127.0.0.1:3111
+        run: npx playwright test
       - name: Load test (p95 budget 2000 ms)
         env:
           LOAD_URL: http://127.0.0.1:3111/api/menu
@@ -102,7 +113,8 @@ jobs:
         run: |
           node scripts/status-report.mjs \
             --coverage coverage/coverage-summary.json \
-            --node-test-log test.log \
+            --jest test-results.json \
+            --playwright playwright-report.json \
             --load load-results.json \
             --drill drill.json \
             --e2e-log e2e.log \
@@ -117,7 +129,10 @@ jobs:
           path: |
             coverage
             test.log
+            test-results.json
             e2e.log
+            playwright-report.json
+            test-results
             load-results.json
             drill.json
             status.json

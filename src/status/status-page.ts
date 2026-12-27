@@ -6,7 +6,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { query } from '../lib/db';
 
-const ROOT = path.join(__dirname, '..');
+// The page reads files from the repository root (docs/, status.json). Compiled, this file sits in
+// status/; run from source by the tests, it sits in src/status/. Walk up to the directory that
+// carries package.json so both places resolve to the same root.
+function repoRoot(from: string): string {
+  let dir = from;
+  for (let i = 0; i < 5; i += 1) {
+    if (fs.existsSync(path.join(dir, 'package.json'))) return dir;
+    dir = path.dirname(dir);
+  }
+  return path.resolve(from, '..');
+}
+
+const ROOT = repoRoot(__dirname);
 
 // The numbers come from status.json, which CI writes. STATUS_FILE lets a test read its own fixture.
 function statusFile(): Record<string, any> {

@@ -1,0 +1,130 @@
+import { test, expect } from '@playwright/test';
+
+// What a customer does, in the browser, against the real app and its database:
+// read the menu, filter it, put dishes in the cart, see the totals the server would charge,
+// place the order, and follow it. Nothing is mocked.
+
+// Each test gets a fresh browser context, so the cart starts empty without clearing storage:
+// clearing it in an init script would also run on reload and defeat the test that reloads.
+
+test('the menu comes from the database and the search narrows it', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'المنيو' })).toBeVisible();
+
+  const cards = page.locator('article.dish');
+  await expect(cards.first()).toBeVisible();
+  const total = await cards.count();
+  expect(total).toBeGreaterThan(0);
+
+  await page.locator('#search').fill('كشري');
+  await expect(page.locator('article.dish')).toHaveCount(1);
+  await expect(page.locator('article.dish h3')).toContainText('كشري');
+});
+
+test('a dish goes into the cart and the cart shows subtotal, VAT and delivery', async ({ page }) => {
+  await page.goto('/');
+
+  await page.locator('article.dish [data-add]').first().click();
+  await expect(page.locator('#cartCount')).toHaveText('1');
+
+  await page.locator('#tabbar button[data-tab="cart"]').click();
+  await expect(page.getByRole('heading', { name: 'السلة' })).toBeVisible();
+
+  const totals = page.locator('.totals');
+  await expect(totals.filter({ hasText: 'ضريبة القيمة المضافة' })).toBeVisible();
+  await expect(page.locator('.totals.grand')).toContainText('ج.م');
+  await expect(page.locator('#place')).toBeEnabled();
+});
+
+test('the cart survives a reload', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('article.dish [data-add]').first().click();
+  await page.reload();
+  await expect(page.locator('#cartCount')).toHaveText('1');
+});
+
+test('a customer places an order and then tracks it', async ({ page }) => {
+  await page.goto('/');
+
+  // two of the first dish, so the cart clears the minimum order on its own when the dish allows it
+  const add = page.locator('article.dish [data-add]').first();
+  await add.click();
+  await add.click();
+
+  await page.locator('#tabbar button[data-tab="cart"]').click();
+  await page.locator('#cname').fill('عميل تجريبي');
+  await page.locator('#cphone').fill('01012345678');
+  await page.locator('#caddr').fill('شارع 9، عمارة 12، الدور 3');
+
+  const place = page.locator('#place');
+  if (!(await place.isEnabled())) {
+    // below the minimum order: pickup has no minimum, and the button is the thing that says so
+    await expect(page.locator('.err')).toContainText('أقل قيمة للطلب');
+    await page.locator('#zone').selectOption('pickup');
+  }
+  await expect(place).toBeEnabled();
+  await place.click();
+
+  await expect(page.getByRole('heading', { name: /طلب ZF-/ })).toBeVisible();
+  await expect(page.locator('.timeline li.current')).toContainText('تم استلام الطلب');
+  await expect(page.locator('#cartCount')).toHaveText('0');
+});
+
+test('a phone number the API refuses is shown to the customer, not swallowed', async ({ page }) => {
+  await page.goto('/');
+  const add = page.locator('article.dish [data-add]').first();
+  await add.click();
+  await add.click();
+
+  await page.locator('#tabbar button[data-tab="cart"]').click();
+  await page.locator('#cname').fill('عميل تجريبي');
+  await page.locator('#cphone').fill('123');
+  await page.locator('#caddr').fill('شارع 9، عمارة 12');
+  const place = page.locator('#place');
+  if (!(await place.isEnabled())) await page.locator('#zone').selectOption('pickup');
+  await place.click();
+
+  await expect(page.locator('.err')).toContainText('رقم موبايل');
+});
+
+test('the kitchen board shows the active order and moves it forward', async ({ page, request }) => {
+  // one order to work with, created through the API the page itself calls
+  const menu = await request.get('/api/menu');
+  const dishes = (await menu.json()).dishes as { id: number; price: number }[];
+  const dish = dishes[0];
+  const qty = Math.max(1, Math.ceil(60 / dish.price));
+  const created = await request.post('/api/orders', {
+    data: {
+      items: [{ dish_id: dish.id, qty }],
+      zone: 'pickup',
+      customer_name: 'مطبخ تجريبي',
+      phone: '01098765432',
+      address: '',
+    },
+  });
+  expect(created.status()).toBe(201);
+  const order = (await created.json()).order as { public_id: string };
+
+  await page.goto('/?tab=kitchen');
+  await expect(page.getByRole('heading', { name: 'المطبخ' })).toBeVisible();
+  const card = page.locator('.kcard', { hasText: order.public_id });
+  await expect(card).toBeVisible();
+
+  await card.getByRole('button', { name: 'ابدأ التحضير' }).click();
+  await expect(page.locator('.kcard', { hasText: order.public_id })).toContainText('قيد التحضير');
+});
+
+test('the status page renders the nine-point standard', async ({ page }) => {
+  const response = await page.goto('/status');
+  expect(response?.status()).toBe(200);
+  await expect(page.locator('tr')).toHaveCount(9);
+  await expect(page.locator('body')).toContainText('Database and API');
+});
+
+test('the health endpoint answers from the database', async ({ request }) => {
+  const res = await request.get('/api/health');
+  expect([200, 503]).toContain(res.status());
+  const body = await res.json();
+  expect(body.checks.db).toBeTruthy();
+  expect(body.request_id).toMatch(/^[0-9a-f]{32}$/);
+});

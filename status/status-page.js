@@ -11,7 +11,19 @@ exports.stagingText = stagingText;
 const node_fs_1 = __importDefault(require("node:fs"));
 const node_path_1 = __importDefault(require("node:path"));
 const db_1 = require("../lib/db");
-const ROOT = node_path_1.default.join(__dirname, '..');
+// The page reads files from the repository root (docs/, status.json). Compiled, this file sits in
+// status/; run from source by the tests, it sits in src/status/. Walk up to the directory that
+// carries package.json so both places resolve to the same root.
+function repoRoot(from) {
+    let dir = from;
+    for (let i = 0; i < 5; i += 1) {
+        if (node_fs_1.default.existsSync(node_path_1.default.join(dir, 'package.json')))
+            return dir;
+        dir = node_path_1.default.dirname(dir);
+    }
+    return node_path_1.default.resolve(from, '..');
+}
+const ROOT = repoRoot(__dirname);
 // The numbers come from status.json, which CI writes. STATUS_FILE lets a test read its own fixture.
 function statusFile() {
     const file = node_path_1.default.resolve(ROOT, process.env.STATUS_FILE || 'status.json');
