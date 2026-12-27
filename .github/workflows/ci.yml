@@ -73,8 +73,8 @@ jobs:
       - name: Install the browser for the UI suite
         run: npx playwright install --with-deps chromium
       - name: Browser end-to-end suite (Playwright)
-        env:
-          BASE_URL: http://127.0.0.1:3111
+        # No BASE_URL: the Playwright config starts its own server on its own port, so the
+        # browser suite has its own rate-limit budget instead of sharing the API suite's.
         run: npx playwright test
       - name: Load test (p95 budget 2000 ms)
         env:
