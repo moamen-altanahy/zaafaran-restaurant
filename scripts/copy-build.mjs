@@ -2,7 +2,7 @@
 // the paths the app, the tests and the host already use: lib/, api/, status/, ui.js, server.js.
 // Keeping the output paths identical is what lets the source become TypeScript without touching
 // the deployed routing, the static assets or the CI commands.
-import { cpSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 const copies = [
@@ -18,4 +18,9 @@ for (const [from, to] of copies) {
   mkdirSync(to.endsWith('.js') ? dirname(to) : to, { recursive: true });
   cpSync(from, to, { recursive: true });
 }
-console.log('copied the compiled output to lib/, api/, status/, ui.js, server.js');
+// The host serves static files out of public/, so the status record the portfolio reads has to be
+// in there as well: the function builds it, but /status.json is answered from the static output.
+mkdirSync('public', { recursive: true });
+if (existsSync('status.json')) copyFileSync('status.json', 'public/status.json');
+
+console.log('copied the compiled output to lib/, api/, status/, ui.js, server.js, public/status.json');
