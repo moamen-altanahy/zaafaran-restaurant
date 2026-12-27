@@ -16,6 +16,8 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # A step that waits on a lock or a hung browser must fail, not hold the queue for an hour.
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:16
@@ -71,14 +73,14 @@ jobs:
           set -eo pipefail
           node tests/api.e2e.mjs http://127.0.0.1:3111 2>&1 | tee e2e.log
       - name: Install the browser for the UI suite
-        run: npx playwright install --with-deps chromium
+        run: timeout 420 npx playwright install --with-deps chromium
       - name: Browser end-to-end suite (Playwright)
         # No BASE_URL: the Playwright config starts its own server on its own port, so the
         # browser suite has its own rate-limit budget instead of sharing the API suite's.
         # A failure is printed and raised as an annotation, so it can be read without the log.
         run: |
           set +e
-          npx playwright test > pw.log 2>&1
+          timeout 600 npx playwright test > pw.log 2>&1
           code=$?
           tail -80 pw.log
           if [ "$code" -ne 0 ]; then
@@ -158,6 +160,7 @@ jobs:
 
   deploy:
     needs: test
+    timeout-minutes: 15
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
