@@ -64,6 +64,7 @@ const STATIC = {
     '/index.html': ['index.html', 'text/html; charset=utf-8'],
     '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
     '/ui.js': ['ui.js', 'application/javascript; charset=utf-8'],
+    '/favicon.ico': ['favicon.ico', 'image/x-icon'],
     // the walkthrough recording that already sits in the repo: a finished asset that was doing nothing
     '/demo/video': ['docs/walkthrough-video.mp4', 'video/mp4'],
 };
