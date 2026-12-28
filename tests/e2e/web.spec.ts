@@ -153,14 +153,16 @@ test('the what-changed chip reads its count from the app status file', async ({ 
   expect(tests?.total).toBeGreaterThan(0);
 
   await page.goto('/');
-  // the badge's shadow root holds the pill and the panel's close button; the pill is the first
-  const chip = page.locator('[data-upgrade-badge] button').first;
+  // the badge's shadow root also holds the panel's close button, so name the pill itself
+  const chip = page.locator('[data-upgrade-badge] button.pill');
   await expect(chip).toContainText(`${tests.total} tests`);
 });
 
 test('the favicon the browser asks for is a real file', async ({ page }) => {
   const response = await page.request.get('/favicon.ico');
   expect(response.status()).toBe(200);
-  expect(response.headers()['content-type']).toContain('icon');
-  expect((await response.body()).length).toBeGreaterThan(200);
+  // the bytes are what prove it is an icon; the header alone differs by host and proves nothing
+  const body = await response.body();
+  expect(body.length).toBeGreaterThan(200);
+  expect(body.subarray(0, 4).toString('hex')).toBe('00000100');
 });
