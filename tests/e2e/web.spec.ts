@@ -153,7 +153,8 @@ test('the what-changed chip reads its count from the app status file', async ({ 
   expect(tests?.total).toBeGreaterThan(0);
 
   await page.goto('/');
-  const chip = page.locator('[data-upgrade-badge] button');
+  // the badge's shadow root holds the pill and the panel's close button; the pill is the first
+  const chip = page.locator('[data-upgrade-badge] button').first;
   await expect(chip).toContainText(`${tests.total} tests`);
 });
 
