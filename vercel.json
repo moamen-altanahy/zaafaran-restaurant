@@ -11,6 +11,10 @@
   },
   "rewrites": [
     {
+      "source": "/favicon.ico",
+      "destination": "/api/index"
+    },
+    {
       "source": "/demo/video",
       "destination": "/api/index"
     },
