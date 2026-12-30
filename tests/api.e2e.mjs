@@ -308,5 +308,33 @@ await test('the ops status route is reachable', async () => {
   if (r.status !== 200) throw new Error('ops/status answered ' + r.status);
 });
 
+await test('a demo session seeds its own rows and leaves the real ones alone', async () => {
+  const real = await call('/api/orders?scope=active', { headers: staffKey ? { 'x-staff-key': staffKey } : {} });
+  const realBefore = (real.body.orders || []).length;
+  const started = await call('/api/demo', { method: 'POST' });
+  if (started.status !== 201) throw new Error('demo start answered ' + started.status);
+  const cookie = String(started.headers.get('set-cookie') || '').split(';')[0];
+  if (!/^zfdemo=[a-f0-9]{20}$/.test(cookie)) throw new Error('no demo cookie came back: ' + cookie);
+  const mine = await call('/api/orders?scope=active', { headers: { cookie } });
+  if (!(mine.body.orders || []).length) throw new Error('the demo kitchen is empty');
+  const still = await call('/api/orders?scope=active', { headers: staffKey ? { 'x-staff-key': staffKey } : {} });
+  if ((still.body.orders || []).length !== realBefore) throw new Error('a demo order reached the real board');
+  const z = await call('/api/z', { headers: { cookie } });
+  if (z.status !== 200) throw new Error('the demo Z report answered ' + z.status);
+  const reset = await call('/api/demo/reset', { method: 'POST', headers: { cookie } });
+  if (reset.status !== 200) throw new Error('reset answered ' + reset.status);
+  const left = await call('/api/demo/exit', { method: 'POST', headers: { cookie } });
+  if (left.status !== 200) throw new Error('exit answered ' + left.status);
+});
+
+await test('a demo visitor cannot see the real orders list', async () => {
+  const started = await call('/api/demo', { method: 'POST' });
+  const cookie = String(started.headers.get('set-cookie') || '').split(';')[0];
+  const all = await call('/api/orders?scope=all', { headers: { cookie } });
+  if (all.status !== 200) throw new Error('scope=all answered ' + all.status);
+  const ids = (all.body.orders || []).map((o) => String(o.public_id));
+  if (ids.some((id) => id.startsWith('ZF-2'))) throw new Error('a real order showed up in a demo session');
+});
+
 console.log(`RESULT: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

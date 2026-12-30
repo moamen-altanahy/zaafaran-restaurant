@@ -23,6 +23,7 @@ var __importStar = (this && this.__importStar) || function (mod) {
     return result;
 };
 const db_1 = require("../lib/db");
+const demo = __importStar(require("../lib/demo"));
 // The error sink. The monitoring row asks how many errors this service saw in the last 24 hours, and
 // that number has to come from somewhere the service itself writes. The table is created on first
 // use, so it exists in a database that was provisioned before the sink did.
@@ -223,7 +224,7 @@ function zDay(value) {
         return value;
     return new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 }
-async function zReport(day) {
+async function zReport(day, demoId = null) {
     const d = zDay(day);
     const { rows } = await (0, db_1.query)(`SELECT COUNT(*)::int AS orders,
             COALESCE(SUM(o.subtotal), 0) AS sales,
@@ -234,7 +235,8 @@ async function zReport(day) {
             COUNT(*) FILTER (WHERE o.status = 'delivered')::int AS delivered
        FROM orders o
       WHERE date_trunc('day', o.created_at AT TIME ZONE 'Africa/Cairo') = $1::date
-        AND o.status <> 'cancelled'`, [d]);
+        AND o.status <> 'cancelled'
+        AND o.demo_id IS NOT DISTINCT FROM $2`, [d, demoId]);
     const r = rows[0] || {};
     const sales = Math.round(Number(r.sales) * 100) / 100;
     const vat = Math.round(Number(r.vat) * 100) / 100;
@@ -245,16 +247,18 @@ async function zReport(day) {
        FROM orders o
       WHERE date_trunc('day', o.created_at AT TIME ZONE 'Africa/Cairo') = $1::date
         AND o.status <> 'cancelled'
-      GROUP BY o.zone ORDER BY SUM(o.total) DESC`, [d]);
+        AND o.demo_id IS NOT DISTINCT FROM $2
+      GROUP BY o.zone ORDER BY SUM(o.total) DESC`, [d, demoId]);
     const { rows: tops } = await (0, db_1.query)(`SELECT i.name_snapshot AS name, SUM(i.qty)::int AS qty, COALESCE(SUM(i.line_total), 0) AS revenue
        FROM orders o JOIN order_items i ON i.order_id = o.id
       WHERE date_trunc('day', o.created_at AT TIME ZONE 'Africa/Cairo') = $1::date
         AND o.status <> 'cancelled'
-      GROUP BY i.name_snapshot ORDER BY SUM(i.line_total) DESC LIMIT 5`, [d]);
+        AND o.demo_id IS NOT DISTINCT FROM $2
+      GROUP BY i.name_snapshot ORDER BY SUM(i.line_total) DESC LIMIT 5`, [d, demoId]);
     await (0, db_1.query)(`CREATE TABLE IF NOT EXISTS cash_counts (
     day date PRIMARY KEY, counted numeric(12,2) NOT NULL, non_cash numeric(12,2) NOT NULL DEFAULT 0,
     note text, at timestamptz NOT NULL DEFAULT now())`);
-    const { rows: cash } = await (0, db_1.query)('SELECT day::text AS day, counted, non_cash, note, at FROM cash_counts WHERE day = $1::date', [d]);
+    const { rows: cash } = await (0, db_1.query)('SELECT day::text AS day, counted, non_cash, note, at FROM cash_counts WHERE day = $1::date AND demo_id IS NOT DISTINCT FROM $2', [d, demoId]);
     let cashBlock = null;
     if (cash.length) {
         const counted = Math.round(Number(cash[0].counted) * 100) / 100;
@@ -278,7 +282,7 @@ async function zReport(day) {
         cash: cashBlock,
     };
 }
-async function saveCashCount(day, body) {
+async function saveCashCount(day, body, demoId = null) {
     const d = zDay(day);
     const counted = Math.round(Number(body.counted) * 100) / 100;
     const nonCash = Math.round(Number(body.non_cash || 0) * 100) / 100;
@@ -286,6 +290,9 @@ async function saveCashCount(day, body) {
         throw Object.assign(new Error('اكتب المبلغ الموجود في الدرج'), { status: 400 });
     if (!Number.isFinite(nonCash) || nonCash < 0)
         throw Object.assign(new Error('اكتب مبلغ الفيزا والطلبات الأونلاين'), { status: 400 });
+    // A demo drawer is never persisted: the next visitor starts from the same seed.
+    if (demoId)
+        return { day: d, counted, non_cash: nonCash };
     await (0, db_1.query)(`CREATE TABLE IF NOT EXISTS cash_counts (
     day date PRIMARY KEY, counted numeric(12,2) NOT NULL, non_cash numeric(12,2) NOT NULL DEFAULT 0,
     note text, at timestamptz NOT NULL DEFAULT now())`);
@@ -294,7 +301,7 @@ async function saveCashCount(day, body) {
        note = EXCLUDED.note, at = now()`, [d, counted, nonCash, String(body.note || '') || null]);
     return { day: d, counted, non_cash: nonCash };
 }
-async function createOrder(body) {
+async function createOrder(body, demoId = null) {
     const items = Array.isArray(body.items) ? body.items : [];
     if (!items.length)
         throw Object.assign(new Error('السلة فاضية'), { status: 400 });
@@ -331,9 +338,9 @@ async function createOrder(body) {
     const client = await (0, db_1.getPool)().connect();
     try {
         await client.query('BEGIN');
-        const { rows: [order] } = await client.query(`INSERT INTO orders (public_id, customer_name, phone, address, zone, subtotal, vat, delivery_fee, total, status)
+        const { rows: [order] } = await client.query(`INSERT INTO orders (public_id, customer_name, phone, address, zone, subtotal, vat, delivery_fee, total, status, demo_id)
        VALUES ('ZF-' || to_char(now() AT TIME ZONE 'Africa/Cairo', 'YYMMDD') || '-' || lpad(nextval('orders_seq')::text, 4, '0'),
-               $1, $2, $3, $4, $5, $6, $7, $8, 'new') RETURNING *`, [name, phone, address, zone, totals.subtotal, totals.vat, totals.delivery_fee, totals.total]);
+               $1, $2, $3, $4, $5, $6, $7, $8, 'new', $9) RETURNING *`, [name, phone, address, zone, totals.subtotal, totals.vat, totals.delivery_fee, totals.total, demoId]);
         for (const l of lines) {
             await client.query(`INSERT INTO order_items (order_id, dish_id, name_snapshot, unit_price, qty, line_total)
          VALUES ($1, $2, $3, $4, $5, $6)`, [order.id, l.dish_id, l.name, l.unit_price, l.qty, Math.round(l.unit_price * l.qty * 100) / 100]);
@@ -349,23 +356,24 @@ async function createOrder(body) {
         client.release();
     }
 }
-async function orderDetail(publicId) {
-    const { rows } = await (0, db_1.query)('SELECT * FROM orders WHERE public_id = $1', [publicId]);
+async function orderDetail(publicId, demoId = null) {
+    const { rows } = await (0, db_1.query)('SELECT * FROM orders WHERE public_id = $1 AND demo_id IS NOT DISTINCT FROM $2', [publicId, demoId]);
     if (!rows.length)
         return null;
     const order = rows[0];
     const { rows: items } = await (0, db_1.query)('SELECT name_snapshot, unit_price, qty, line_total FROM order_items WHERE order_id = $1 ORDER BY id', [order.id]);
     return { ...order, items: items };
 }
-async function kitchenBoard() {
+async function kitchenBoard(demoId = null) {
     const { rows } = await (0, db_1.query)(`SELECT o.*, COALESCE(json_agg(json_build_object('name', i.name_snapshot, 'qty', i.qty) ORDER BY i.id)
               FILTER (WHERE i.id IS NOT NULL), '[]') AS items
      FROM orders o LEFT JOIN order_items i ON i.order_id = o.id
      WHERE o.status IN ('new','preparing','ready')
-     GROUP BY o.id ORDER BY o.created_at ASC LIMIT 40`);
+       AND o.demo_id IS NOT DISTINCT FROM $1
+     GROUP BY o.id ORDER BY o.created_at ASC LIMIT 40`, [demoId]);
     return rows;
 }
-async function stats() {
+async function stats(demoId = null) {
     // Four independent reads go out together instead of one after another.
     const [totalsQ, topQ, weekQ, liveQ] = await Promise.all([
         (0, db_1.query)(`SELECT COUNT(*)::int AS orders,
@@ -373,21 +381,21 @@ async function stats() {
               COALESCE(AVG(total), 0)::numeric(12,2) AS avg_order,
               COALESCE(SUM(subtotal), 0)::numeric(12,2) AS net_sales,
               COALESCE(SUM(vat), 0)::numeric(12,2) AS vat
-       FROM orders WHERE ${TODAY} AND status <> 'cancelled'`),
+       FROM orders WHERE ${TODAY} AND status <> 'cancelled' AND demo_id IS NOT DISTINCT FROM $1`, [demoId]),
         (0, db_1.query)(`SELECT i.name_snapshot AS name, SUM(i.qty)::int AS qty, SUM(i.line_total)::numeric(12,2) AS revenue
        FROM order_items i JOIN orders o ON o.id = i.order_id
-       WHERE ${TODAY} AND o.status <> 'cancelled'
-       GROUP BY 1 ORDER BY qty DESC, revenue DESC LIMIT 5`),
+       WHERE ${TODAY} AND o.status <> 'cancelled' AND o.demo_id IS NOT DISTINCT FROM $1
+       GROUP BY 1 ORDER BY qty DESC, revenue DESC LIMIT 5`, [demoId]),
         (0, db_1.query)(`SELECT to_char((created_at AT TIME ZONE 'Africa/Cairo')::date, 'MM-DD') AS day,
               COUNT(*)::int AS orders, COALESCE(SUM(total), 0)::numeric(12,2) AS revenue
        FROM orders
-       WHERE created_at >= now() - interval '7 days' AND status <> 'cancelled'
-       GROUP BY 1 ORDER BY 1`),
+       WHERE created_at >= now() - interval '7 days' AND status <> 'cancelled' AND demo_id IS NOT DISTINCT FROM $1
+       GROUP BY 1 ORDER BY 1`, [demoId]),
         (0, db_1.query)(`SELECT COUNT(*) FILTER (WHERE status = 'new')::int AS new_orders,
               COUNT(*) FILTER (WHERE status = 'preparing')::int AS preparing,
               COUNT(*) FILTER (WHERE status = 'ready')::int AS ready,
               COUNT(*) FILTER (WHERE status = 'delivered')::int AS delivered
-       FROM orders WHERE ${TODAY}`),
+       FROM orders WHERE ${TODAY} AND demo_id IS NOT DISTINCT FROM $1`, [demoId]),
     ]);
     return { totals: totalsQ.rows[0], top: topQ.rows, week: weekQ.rows, live: liveQ.rows[0], labels: status_1.LABELS };
 }
@@ -523,6 +531,16 @@ async function handle(req, res) {
     const method = req.method || 'GET';
     if (method === 'OPTIONS')
         return json(res, 204, {});
+    // A demo visitor carries their sandbox in a cookie; every read and write below is scoped to it.
+    const demoCookie = demo.read(req);
+    const demoId = demoCookie && (await demo.alive(demoCookie)) ? demoCookie : null;
+    // The sandbox column has to exist before the first real read, not only when a demo starts.
+    if (!demoId) {
+        try {
+            await demo.ready();
+        }
+        catch { /* no database yet: nothing to scope */ }
+    }
     try {
         if (!path.length)
             return json(res, 200, { ok: true, app: APP_NAME, version: APP_VERSION, request_id: rid });
@@ -572,7 +590,7 @@ async function handle(req, res) {
                 return fail(res, 429, 'عدد المحاولات كبير، استنى ' + gate.retryAfter + ' ثانية وجرب تاني');
             }
         }
-        if (isStaffRoute(path, method, q) && !H.isStaff(req, q)) {
+        if (isStaffRoute(path, method, q) && !H.isStaff(req, q) && !demoId) {
             return fail(res, 401, 'محتاج مفتاح المطبخ (X-Staff-Key)');
         }
         if (path[0] === 'audit' && method === 'GET') {
@@ -611,12 +629,12 @@ async function handle(req, res) {
             // The end-of-day Z report: the day's takings from the same rows the dashboard reads, plus
             // the cash the owner counted against what the day says should be in the drawer.
             if (method === 'GET')
-                return json(res, 200, await zReport(String(q.get('day') || '')));
+                return json(res, 200, await zReport(String(q.get('day') || ''), demoId));
             if (method === 'POST') {
                 const body = await readBody(req);
-                const saved = await saveCashCount(String(body.day || ''), body);
+                const saved = await saveCashCount(String(body.day || ''), body, demoId);
                 await audit('staff', 'create', 'cash_count', saved.day, req, rid, { counted: saved.counted, non_cash: saved.non_cash });
-                return json(res, 200, await zReport(saved.day));
+                return json(res, 200, await zReport(saved.day, demoId));
             }
         }
         if (path[0] === 'track' && method === 'GET' && path.length === 2) {
@@ -658,14 +676,37 @@ async function handle(req, res) {
             await audit('staff', 'update', 'dish', String(path[1]), req, rid, { price: dish.price, available: dish.available });
             return json(res, 200, { dish });
         }
+        if (path[0] === 'demo') {
+            if (method === 'GET')
+                return json(res, 200, { active: Boolean(demoId), expires_in_minutes: demo.TTL_MINUTES, max_orders: demo.MAX_ORDERS });
+            if (method === 'POST' && path.length === 1) {
+                await demo.sweep();
+                const id = await demo.create();
+                demo.setCookie(res, id);
+                return json(res, 201, { demo: id, expires_in_minutes: demo.TTL_MINUTES, orders: demo.MAX_ORDERS });
+            }
+            if (method === 'POST' && path[1] === 'reset') {
+                if (!demoId)
+                    return fail(res, 401, 'ابدأ جلسة تجربة الأول');
+                await demo.reset(demoId);
+                return json(res, 200, { reset: true });
+            }
+            if (method === 'POST' && path[1] === 'exit') {
+                if (demoId)
+                    await demo.reset(demoId);
+                demo.setCookie(res, null);
+                return json(res, 200, { left: true });
+            }
+            return fail(res, 404, 'مسار تجربة غير معروف');
+        }
         if (path[0] === 'stats' && method === 'GET')
-            return json(res, 200, H.pickSection(await stats(), q.get('section')));
+            return json(res, 200, H.pickSection(await stats(demoId), q.get('section')));
         if (path[0] === 'orders') {
             if (method === 'GET' && path.length === 1) {
                 const scope = q.get('scope') || 'active';
                 if (scope === 'active')
-                    return json(res, 200, { orders: await kitchenBoard() });
-                const { rows } = await (0, db_1.query)(`SELECT * FROM orders WHERE ${TODAY} ORDER BY created_at DESC LIMIT 60`);
+                    return json(res, 200, { orders: await kitchenBoard(demoId) });
+                const { rows } = await (0, db_1.query)(`SELECT * FROM orders WHERE ${TODAY} AND demo_id IS NOT DISTINCT FROM $1 ORDER BY created_at DESC LIMIT 60`, [demoId]);
                 return json(res, 200, { orders: rows });
             }
             if (method === 'POST' && path.length === 1) {
@@ -675,19 +716,22 @@ async function handle(req, res) {
                     return fail(res, 429, 'عدد الطلبات كبير، استنى ' + orderGate.retryAfter + ' ثانية وجرب تاني');
                 }
                 const body = await readBody(req);
-                const order = await createOrder(body);
-                const detail = await orderDetail(order.public_id);
+                if (demoId && !(await demo.countOrder(demoId))) {
+                    return fail(res, 429, 'خلصت الطلبات المسموحة في جلسة التجربة، اضغط إعادة وابدأ من جديد');
+                }
+                const order = await createOrder(body, demoId);
+                const detail = await orderDetail(order.public_id, demoId);
                 await audit('customer', 'create', 'order', order.public_id, req, rid, { total: order.total, zone: order.zone });
                 // The token is how the customer finds this order again; the public id alone is not access.
                 const token = A.sign({ kind: 'order', id: order.public_id });
                 return json(res, 201, { order: detail, token });
             }
             if (method === 'GET' && path.length === 2) {
-                const detail = await orderDetail(path[1]);
+                const detail = await orderDetail(path[1], demoId);
                 if (!detail)
                     return fail(res, 404, 'مفيش طلب بالرقم ده');
                 const token = String(req.headers['x-order-token'] || q.get('token') || '');
-                if (!A.owns(token, 'order', path[1]) && !H.isStaff(req, q)) {
+                if (!A.owns(token, 'order', path[1]) && !H.isStaff(req, q) && !demoId) {
                     return fail(res, 403, 'الطلب ده مش بتاعك');
                 }
                 return json(res, 200, { order: detail });
@@ -695,7 +739,7 @@ async function handle(req, res) {
             if (method === 'POST' && path.length === 3 && path[2] === 'status') {
                 const body = await readBody(req);
                 const to = String(body.to || '');
-                const { rows } = await (0, db_1.query)('SELECT * FROM orders WHERE public_id = $1', [path[1]]);
+                const { rows } = await (0, db_1.query)('SELECT * FROM orders WHERE public_id = $1 AND demo_id IS NOT DISTINCT FROM $2', [path[1], demoId]);
                 if (!rows.length)
                     return fail(res, 404, 'مفيش طلب بالرقم ده');
                 const from = rows[0].status;
