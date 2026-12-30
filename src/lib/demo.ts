@@ -49,6 +49,9 @@ export async function ready(): Promise<void> {
     created_at timestamptz NOT NULL DEFAULT now(),
     expires_at timestamptz NOT NULL,
     orders_placed int NOT NULL DEFAULT 0)`);
+  await query(`CREATE TABLE IF NOT EXISTS cash_counts (
+    day date PRIMARY KEY, counted numeric(12,2) NOT NULL, non_cash numeric(12,2) NOT NULL DEFAULT 0,
+    note text, at timestamptz NOT NULL DEFAULT now())`);
   await query('ALTER TABLE cash_counts ADD COLUMN IF NOT EXISTS demo_id text');
   schemaReady = true;
 }
@@ -56,12 +59,15 @@ export async function ready(): Promise<void> {
 /** Removes expired sessions and every order they made. Bounded: it only ever looks at demo rows. */
 export async function sweep(): Promise<void> {
   const { rows } = await query('DELETE FROM demo_sessions WHERE expires_at < now() RETURNING id');
-  for (const row of rows) await clear(row.id);
+  for (const row of rows) {
+    try { await clear(row.id); } catch { /* a half-cleared session must not block a new one */ }
+  }
 }
 
 async function clear(id: string): Promise<void> {
   await query('DELETE FROM orders WHERE demo_id = $1', [id]);
-  await query('DELETE FROM cash_counts WHERE demo_id = $1', [id]);
+  // The drawer table only exists once a report has run; a missing one is nothing to clear.
+  try { await query('DELETE FROM cash_counts WHERE demo_id = $1', [id]); } catch { /* no drawer table yet */ }
 }
 
 export async function alive(id: string | null): Promise<boolean> {
