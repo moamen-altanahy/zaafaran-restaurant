@@ -270,13 +270,11 @@ await test('changing a dish that does not exist is a 404', async () => {
 
 // The customer's tracking link: a signed token opens exactly one order and nothing else.
 await test('a tracking link opens its own order and no other', async () => {
-  const menu = await call('/api/menu?v=' + Date.now());
-  const dish = menu.body.dishes.find((d) => d.available && Number(d.price) > 0);
-  const qty = Math.max(1, Math.ceil(60 / Number(dish.price)));
-  const made = await call('/api/orders', { method: 'POST', body: JSON.stringify({
-    items: [{ dish_id: dish.id, qty }], zone: 'pickup', customer_name: 'عميل التتبع', phone: '01012345678', address: '' }) });
-  if (made.status !== 201) throw new Error('order answered ' + made.status);
-  const { order, token } = made.body;
+  // the order and its token come from the case above: placing another one here would spend the
+  // ordering rate budget that the limiter case needs
+  if (!orderId || !ownerToken) throw new Error('no order from the earlier case');
+  const order = { public_id: orderId };
+  const token = ownerToken;
 
   const mine = await call('/api/track?t=' + encodeURIComponent(token));
   if (mine.status !== 200) throw new Error('track answered ' + mine.status);
