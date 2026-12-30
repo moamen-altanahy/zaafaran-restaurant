@@ -238,7 +238,7 @@ export const PAGE = String.raw`<!doctype html>
   var S={year:null,quarter:null,tab:"zone",meta:null,summary:null,trend:[],tree:null,sel:null,filter:""};
   var T={
     en:{crumb:"Zaafaran restaurant · orders",delivered:"delivered",revenue:"Revenue",orders:"Orders",aov:"Average order",
-        late:"Late deliveries",of:"of today's revenue",whole:"Whole restaurant",search:"Search the tree",reset:"Reset",
+        late:"Not delivered",of:"of today's revenue",whole:"Whole restaurant",search:"Search the tree",reset:"Reset",
         replay:"Replay",export:"Export",tabState:"Zone",tabCategory:"Status",tabMonth:"Dish",tabPayment:"Day",
         periods:"Day by day",gold:"gold line is the best day",largest:"Largest lines",all:"All",other:"Other",
         levels:"Levels",best:"best",worst:"worst",bestIs:"Best line is",worstIs:"weakest is",
@@ -256,7 +256,7 @@ export const PAGE = String.raw`<!doctype html>
   };
   function t(k){return (T[LANG]&&T[LANG][k])||k;}
   function el(i){return document.getElementById(i);}
-  function money(v){var a=Math.abs(v||0),s=(v<0?"-":"");if(a>=1e6)return s+(a/1e6).toFixed(2)+"M ج.م";if(a>=1e3)return s+(a/1e3).toFixed(0)+"K ج.م";return s+a.toFixed(0)+" ج.م";}
+  function money(v){var a=Math.abs(v||0),s=(v<0?"-":"");if(a>=1e6)return s+"EGP "+(a/1e6).toFixed(2)+"M";if(a>=1e3)return s+"EGP "+(a/1e3).toFixed(0)+"K";return s+"EGP "+a.toFixed(0);}
   function pct(v){return (v===null||v===undefined)?"—":(Math.round(v*10)/10)+"%";}
   function num(v){return (v||0).toLocaleString("en-US");}
   function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
