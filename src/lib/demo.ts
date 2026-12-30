@@ -112,7 +112,7 @@ export async function seed(id: string): Promise<number> {
 export async function create(): Promise<string> {
   await ready();
   const id = randomBytes(10).toString('hex');
-  await query('INSERT INTO demo_sessions (id, expires_at) VALUES ($1, now() + ($2 || \' minutes\')::interval)', [id, TTL_MINUTES]);
+  await query('INSERT INTO demo_sessions (id, expires_at) VALUES ($1, now() + make_interval(mins => $2::int))', [id, TTL_MINUTES]);
   await seed(id);
   return id;
 }
@@ -120,7 +120,7 @@ export async function create(): Promise<string> {
 export async function reset(id: string): Promise<void> {
   await ready();
   await clear(id);
-  await query('UPDATE demo_sessions SET orders_placed = 0, expires_at = now() + ($2 || \' minutes\')::interval WHERE id = $1', [id, TTL_MINUTES]);
+  await query('UPDATE demo_sessions SET orders_placed = 0, expires_at = now() + make_interval(mins => $2::int) WHERE id = $1', [id, TTL_MINUTES]);
   await seed(id);
 }
 
