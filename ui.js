@@ -21,6 +21,7 @@ const state = {
     busy: false,
 };
 const API_BASE = location.hostname.endsWith('github.io') ? 'https://zaafaran-restaurant.vercel.app' : '';
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const money = (n) => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ج.م';
 function byId(id) {
     return document.getElementById(id);
@@ -37,9 +38,23 @@ function saveCart() {
     const n = state.cart.reduce((s, l) => s + l.qty, 0);
     cartCount.textContent = String(n);
     cartCount.style.display = n ? 'block' : 'none';
+    updateCartBar();
 }
 function cartTotal() {
     return state.cart.reduce((s, l) => s + l.price * l.qty, 0);
+}
+function updateCartBar() {
+    let bar = byId('cartBar');
+    if (!bar) {
+        bar = document.createElement('button');
+        bar.id = 'cartBar';
+        bar.type = 'button';
+        bar.onclick = () => setTab('cart');
+        document.body.appendChild(bar);
+    }
+    const n = state.cart.reduce((s, l) => s + l.qty, 0);
+    bar.hidden = !n || state.tab !== 'menu';
+    bar.textContent = 'عرض السلة (' + n + ') · ' + money(cartTotal());
 }
 function toast(msg) {
     let el = document.querySelector('.toast');
@@ -73,7 +88,7 @@ function dishCard(d) {
     <img src="${d.image_url}" alt="${d.name_ar}" loading="lazy">
     <div class="body">
       <h3>${d.name_ar}</h3>
-      <p class="desc">${d.description || ''}</p>
+      <p class="desc">${esc(d.description || '')}</p>
       <div class="row">
         <div class="price">${money(d.price)} <small>· ${d.prep_minutes} دقيقة</small></div>
         <button class="add" data-add="${d.id}">أضف للسلة</button>
@@ -88,13 +103,13 @@ function renderMenu() {
         (!q || d.name_ar.includes(q) || d.name_en.toLowerCase().includes(q.toLowerCase())));
     return `
   <div class="section-title"><h2>المنيو</h2><span>${state.dishes.length} طبق · ${list.length} معروض</span></div>
-  <input class="search" id="search" placeholder="دوّر على طبق… (كشري، شاورما)" value="${state.query}">
+  <input class="search" id="search" placeholder="دوّر على طبق… (كشري، شاورما)" value="${esc(state.query)}">
   <div class="chips">${cats.map((c) => `<button class="chip ${c === state.category ? 'active' : ''}" data-cat="${c}">${c}</button>`).join('')}</div>
   <div class="menu-grid">${list.map(dishCard).join('') || '<div class="empty">مفيش طبق بالاسم ده</div>'}</div>`;
 }
 function renderCart() {
     if (!state.cart.length) {
-        return `<div class="section-title"><h2>السلة</h2></div><div class="empty">السلة فاضية. اختار أطباقك من المنيو وارجع هنا.</div>`;
+        return `<div class="section-title"><h2>السلة</h2></div><div class="empty">السلة فاضية.<br><button class="primary" id="toMenu">اختار من المنيو</button></div>`;
     }
     const config = state.config;
     const sub = cartTotal();
@@ -130,7 +145,7 @@ function renderCart() {
     <label>رقم الموبايل</label><input id="cphone" inputmode="numeric" placeholder="01xxxxxxxxx">
     <label>العنوان</label><input id="caddr" placeholder="الشارع، رقم العمارة، الدور">
     ${belowMin ? `<div class="err">أقل قيمة للطلب ${config.min_order} ج.م قبل التوصيل. ضيف أطباق بقيمة ${money(config.min_order - sub)} أو اختار استلام من الفرع.</div>` : ''}
-    ${state.error ? `<div class="err">${state.error}</div>` : ''}
+    ${state.error ? `<div class="err">${esc(state.error)}</div>` : ''}
     <button class="primary" id="place" ${state.busy || belowMin ? 'disabled' : ''}>${state.busy ? 'جاري الإرسال…' : 'تأكيد الطلب · ' + money(total)}</button>
   </div>`;
 }
@@ -142,7 +157,7 @@ function renderTrack() {
       <label>رقم الطلب</label>
       <input id="trackId" placeholder="ZF-261204-0001" value="${state.trackId}">
       <button class="primary" id="trackBtn">اعرض حالة الطلب</button>
-      ${state.error ? `<div class="err">${state.error}</div>` : ''}
+      ${state.error ? `<div class="err">${esc(state.error)}</div>` : ''}
     </div>`;
     }
     const steps = [
@@ -169,20 +184,26 @@ function renderKitchen() {
     const config = state.config;
     if (!state.kitchen.length)
         return `<div class="section-title"><h2>المطبخ</h2><span>0 طلب نشط</span></div><div class="empty">مفيش طلبات نشطة دلوقتي. أي طلب جديد هيظهر هنا على طول.</div>`;
-    return `<div class="section-title"><h2>المطبخ</h2><span>${state.kitchen.length} طلب نشط</span></div>
-  ${state.kitchen
-        .map((o) => `<div class="card kcard ${o.status}">
+    const card = (o) => `<div class="card kcard ${o.status}">
     <div class="khead"><b>${o.public_id}</b><span class="tag">${config.labels[o.status]}</span></div>
-    <div class="kitems">${o.items.map((i) => i.name + ' × ' + i.qty).join(' · ')}</div>
-    <div class="kitems">${o.customer_name} · ${o.phone} · ${config.zones[o.zone] ? config.zones[o.zone].label : o.zone} · ${money(o.total)}</div>
+    <div class="kitems">${esc(o.items.map((i) => i.name + ' × ' + i.qty).join(' · '))}</div>
+    <div class="kitems">${esc(o.customer_name)} · ${esc(o.phone)} · ${config.zones[o.zone] ? config.zones[o.zone].label : o.zone} · ${money(o.total)}</div>
     <div class="kactions">
       ${o.status === 'new' ? `<button class="go" data-move="${o.public_id}" data-to="preparing">ابدأ التحضير</button>` : ''}
       ${o.status === 'preparing' ? `<button class="go" data-move="${o.public_id}" data-to="ready">جاهز</button>` : ''}
       ${o.status === 'ready' ? `<button class="go" data-move="${o.public_id}" data-to="delivered">تم التسليم</button>` : ''}
       ${o.status === 'new' || o.status === 'preparing' ? `<button class="bad" data-move="${o.public_id}" data-to="cancelled">إلغاء</button>` : ''}
     </div>
-  </div>`)
-        .join('')}`;
+  </div>`;
+    const columns = [['new', 'جديد'], ['preparing', 'بيتحضر'], ['ready', 'جاهز للتسليم']];
+    const orders = state.kitchen;
+    return `<div class="section-title"><h2>المطبخ</h2><span>${orders.length} طلب نشط</span></div>
+  <div class="board">${columns
+        .map(([status, title]) => {
+        const list = orders.filter((o) => o.status === status);
+        return `<section class="column"><h3>${title} <span>${list.length}</span></h3>${list.map(card).join('') || '<p class="empty">مفيش طلبات</p>'}</section>`;
+    })
+        .join('')}</div>`;
 }
 function renderReports() {
     const s = state.stats;
@@ -221,7 +242,12 @@ function render() {
         kitchen: renderKitchen,
         reports: renderReports,
     };
+    app.dataset.view = state.tab;
     app.innerHTML = (views[state.tab] || renderMenu)();
+    updateCartBar();
+    const back = byId('toMenu');
+    if (back)
+        back.onclick = () => setTab('menu');
     bind();
 }
 function bind() {

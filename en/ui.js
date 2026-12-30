@@ -21,6 +21,9 @@ const state = {
 };
 
 const API_BASE = location.hostname.endsWith('github.io') ? 'https://zaafaran-restaurant.vercel.app' : '';
+const esc = (v) =>
+  String(v ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+
 const money = n => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' EGP';
 
 async function api(path, options) {
@@ -84,7 +87,7 @@ function renderMenu() {
   );
   return `
   <div class="section-title"><h2>Menu</h2><span>${state.dishes.length} dishes · ${list.length} shown</span></div>
-  <input class="search" id="search" placeholder="Search dishes… (koshary, shawarma)" value="${state.query}">
+  <input class="search" id="search" placeholder="Search dishes… (koshary, shawarma)" value="${esc(state.query)}">
   <div class="chips">${cats.map(c => `<button class="chip ${c === state.category ? 'active' : ''}" data-cat="${c}">${catName(c)}</button>`).join('')}</div>
   <div class="menu-grid">${list.map(dishCard).join('') || '<div class="empty">No dish matches that name</div>'}</div>`;
 }
@@ -122,7 +125,7 @@ function renderCart() {
     <label>Mobile number</label><input id="cphone" inputmode="numeric" placeholder="01xxxxxxxxx">
     <label>Address</label><input id="caddr" placeholder="Street, building, floor">
     ${belowMin ? `<div class="err">Minimum order ${state.config.min_order} EGP before delivery. Add ${money(state.config.min_order - sub)} more, or choose pickup at the branch.</div>` : ''}
-    ${state.error ? `<div class="err">${state.error}</div>` : ''}
+    ${state.error ? `<div class="err">${esc(state.error)}</div>` : ''}
     <button class="primary" id="place" ${state.busy || belowMin ? 'disabled' : ''}>${state.busy ? 'Sending…' : 'Confirm order · ' + money(total)}</button>
   </div>`;
 }
@@ -135,7 +138,7 @@ function renderTrack() {
       <label>Order number</label>
       <input id="trackId" placeholder="ZF-261204-0001" value="${state.trackId}">
       <button class="primary" id="trackBtn">Check order status</button>
-      ${state.error ? `<div class="err">${state.error}</div>` : ''}
+      ${state.error ? `<div class="err">${esc(state.error)}</div>` : ''}
     </div>`;
   }
   const steps = [['new', 'Order received'], ['preparing', 'Kitchen is preparing'], ['ready', 'Ready'], ['delivered', 'Delivered']];
@@ -157,8 +160,8 @@ function renderKitchen() {
   return `<div class="section-title"><h2>Kitchen</h2><span>${state.kitchen.length} active orders</span></div>
   ${state.kitchen.map(o => `<div class="card kcard ${o.status}">
     <div class="khead"><b>${o.public_id}</b><span class="tag">${state.config.labels[o.status]}</span></div>
-    <div class="kitems">${o.items.map(i => i.name + ' × ' + i.qty).join(' · ')}</div>
-    <div class="kitems">${o.customer_name} · ${o.phone} · ${state.config.zones[o.zone] ? state.config.zones[o.zone].label : o.zone} · ${money(o.total)}</div>
+    <div class="kitems">${esc(o.items.map(i => i.name + ' × ' + i.qty).join(' · '))}</div>
+    <div class="kitems">${esc(o.customer_name)} · ${esc(o.phone)} · ${state.config.zones[o.zone] ? state.config.zones[o.zone].label : o.zone} · ${money(o.total)}</div>
     <div class="kactions">
       ${o.status === 'new' ? `<button class="go" data-move="${o.public_id}" data-to="preparing">Start preparing</button>` : ''}
       ${o.status === 'preparing' ? `<button class="go" data-move="${o.public_id}" data-to="ready">Ready</button>` : ''}

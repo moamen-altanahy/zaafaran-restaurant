@@ -72,3 +72,9 @@ Menu with category filter and search · cart with delivery zones and live totals
 
 - `scripts/verify-live.js` is the end-to-end check used after every deploy: it places a real order, walks it through the kitchen states, and asserts the report totals include it.
 - Prices, VAT rate and delivery fees are configuration for this restaurant, not market data.
+
+## Design and security decisions
+- **No UI framework:** five screens share one state object and a `render()` function, which keeps the bundle small. The trade-off is that every value placed in HTML must be escaped by hand.
+- **Escaping:** customer input shown on the kitchen board goes through `esc()` to prevent stored XSS (`tests/escape.test.ts`).
+- **One stylesheet, shared tokens:** colours and radii are CSS variables, with dark mode, visible focus and 44px touch targets.
+- **Layout:** the kitchen is a board grouped by order status; the menu keeps a cart bar with the running total in view.
