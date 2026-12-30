@@ -114,6 +114,38 @@ test('staff screens need the key once ZAAFFARAN_STAFF_KEY is set', async () => {
   }
 });
 
+test('the end-of-day Z report is staff-only', async () => {
+  process.env.ZAAFFARAN_STAFF_KEY = 'salon-secret';
+  try {
+    const closed = fakeRes();
+    await handler(fakeReq({ url: '/api/z', headers: {} }), closed as any);
+    expect(closed.statusCode).toBe(401);
+
+    const wrong = fakeRes();
+    await handler(fakeReq({ url: '/api/z', headers: { 'x-staff-key': 'guess' } }), wrong as any);
+    expect(wrong.statusCode).toBe(401);
+  } finally {
+    delete process.env.ZAAFFARAN_STAFF_KEY;
+  }
+});
+
+test('a cash count that is not a number is refused before it reaches the drawer', async () => {
+  const bad = fakeRes();
+  await handler(
+    streamReq([JSON.stringify({ day: '2026-12-30', counted: 'abc' })], { url: '/api/z' }),
+    bad as any,
+  );
+  expect(bad.statusCode).toBe(400);
+  expect(bad.body.error).toMatch(/الدرج/);
+
+  const negative = fakeRes();
+  await handler(
+    streamReq([JSON.stringify({ day: '2026-12-30', counted: 100, non_cash: -5 })], { url: '/api/z' }),
+    negative as any,
+  );
+  expect(negative.statusCode).toBe(400);
+});
+
 test('with no key configured the public demo stays open', async () => {
   delete process.env.ZAAFFARAN_STAFF_KEY;
   expect(H.isStaff(fakeReq({}), null)).toBe(true);

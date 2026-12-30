@@ -221,6 +221,99 @@ async function updateDish(id: number, body: Record<string, unknown>): Promise<Di
   return { ...dish, price: Number(dish.price) };
 }
 
+// ---- the end-of-day report ------------------------------------------------------------------
+const DAY = "date_trunc('day', now() AT TIME ZONE 'Africa/Cairo') AT TIME ZONE 'Africa/Cairo'";
+
+function zDay(value: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+}
+
+async function zReport(day: string): Promise<Record<string, unknown>> {
+  const d = zDay(day);
+  const { rows } = await query(
+    `SELECT COUNT(*)::int AS orders,
+            COALESCE(SUM(o.subtotal), 0) AS sales,
+            COALESCE(SUM(o.vat), 0) AS vat,
+            COALESCE(SUM(o.delivery_fee), 0) AS delivery,
+            COALESCE(SUM(o.total), 0) AS gross,
+            COUNT(*) FILTER (WHERE o.status = 'cancelled')::int AS cancelled,
+            COUNT(*) FILTER (WHERE o.status = 'delivered')::int AS delivered
+       FROM orders o
+      WHERE date_trunc('day', o.created_at AT TIME ZONE 'Africa/Cairo') = $1::date
+        AND o.status <> 'cancelled'`,
+    [d],
+  );
+  const r = rows[0] || {};
+  const sales = Math.round(Number(r.sales) * 100) / 100;
+  const vat = Math.round(Number(r.vat) * 100) / 100;
+  const delivery = Math.round(Number(r.delivery) * 100) / 100;
+  const gross = Math.round(Number(r.gross) * 100) / 100;
+  const orders = Number(r.orders) || 0;
+
+  const { rows: zones } = await query(
+    `SELECT o.zone, COUNT(*)::int AS orders, COALESCE(SUM(o.total), 0) AS gross
+       FROM orders o
+      WHERE date_trunc('day', o.created_at AT TIME ZONE 'Africa/Cairo') = $1::date
+        AND o.status <> 'cancelled'
+      GROUP BY o.zone ORDER BY SUM(o.total) DESC`,
+    [d],
+  );
+  const { rows: tops } = await query(
+    `SELECT i.name_snapshot AS name, SUM(i.qty)::int AS qty, COALESCE(SUM(i.line_total), 0) AS revenue
+       FROM orders o JOIN order_items i ON i.order_id = o.id
+      WHERE date_trunc('day', o.created_at AT TIME ZONE 'Africa/Cairo') = $1::date
+        AND o.status <> 'cancelled'
+      GROUP BY i.name_snapshot ORDER BY SUM(i.line_total) DESC LIMIT 5`,
+    [d],
+  );
+
+  await query(`CREATE TABLE IF NOT EXISTS cash_counts (
+    day date PRIMARY KEY, counted numeric(12,2) NOT NULL, non_cash numeric(12,2) NOT NULL DEFAULT 0,
+    note text, at timestamptz NOT NULL DEFAULT now())`);
+  const { rows: cash } = await query('SELECT day::text AS day, counted, non_cash, note, at FROM cash_counts WHERE day = $1::date', [d]);
+  let cashBlock: Record<string, unknown> | null = null;
+  if (cash.length) {
+    const counted = Math.round(Number(cash[0].counted) * 100) / 100;
+    const nonCash = Math.round(Number(cash[0].non_cash) * 100) / 100;
+    const expected = Math.round((gross - nonCash) * 100) / 100;
+    cashBlock = {
+      counted, non_cash: nonCash, expected_cash: expected,
+      difference: Math.round((counted - expected) * 100) / 100,
+      note: cash[0].note, at: cash[0].at,
+    };
+  }
+  return {
+    day: d,
+    sales: {
+      orders, sales, vat, delivery, gross,
+      average: orders ? Math.round((gross / orders) * 100) / 100 : 0,
+      cancelled: Number(r.cancelled) || 0, delivered: Number(r.delivered) || 0,
+    },
+    by_zone: zones.map((z: any) => ({ zone: z.zone, orders: Number(z.orders), gross: Math.round(Number(z.gross) * 100) / 100 })),
+    top: tops.map((t: any) => ({ name: t.name, qty: Number(t.qty), revenue: Math.round(Number(t.revenue) * 100) / 100 })),
+    cash: cashBlock,
+  };
+}
+
+async function saveCashCount(day: string, body: Record<string, unknown>): Promise<{ day: string; counted: number; non_cash: number }> {
+  const d = zDay(day);
+  const counted = Math.round(Number(body.counted) * 100) / 100;
+  const nonCash = Math.round(Number(body.non_cash || 0) * 100) / 100;
+  if (!Number.isFinite(counted) || counted < 0) throw Object.assign(new Error('اكتب المبلغ الموجود في الدرج'), { status: 400 });
+  if (!Number.isFinite(nonCash) || nonCash < 0) throw Object.assign(new Error('اكتب مبلغ الفيزا والطلبات الأونلاين'), { status: 400 });
+  await query(`CREATE TABLE IF NOT EXISTS cash_counts (
+    day date PRIMARY KEY, counted numeric(12,2) NOT NULL, non_cash numeric(12,2) NOT NULL DEFAULT 0,
+    note text, at timestamptz NOT NULL DEFAULT now())`);
+  await query(
+    `INSERT INTO cash_counts (day, counted, non_cash, note, at) VALUES ($1::date, $2, $3, $4, now())
+     ON CONFLICT (day) DO UPDATE SET counted = EXCLUDED.counted, non_cash = EXCLUDED.non_cash,
+       note = EXCLUDED.note, at = now()`,
+    [d, counted, nonCash, String(body.note || '') || null],
+  );
+  return { day: d, counted, non_cash: nonCash };
+}
+
 async function createOrder(body: Record<string, unknown>): Promise<OrderRow> {
   const items = Array.isArray(body.items) ? body.items : [];
   if (!items.length) throw Object.assign(new Error('السلة فاضية'), { status: 400 });
@@ -332,6 +425,7 @@ function isStaffRoute(path: string[], method: string, q: URLSearchParams): boole
   if (path[0] === 'stats') return true;
   // the menu is the owner's: anyone may read it, only a caller with the staff key may change it
   if (path[0] === 'menu' && method !== 'GET' && method !== 'HEAD') return true;
+  if (path[0] === 'z') return true;
   if (path[0] !== 'orders') return false;
   if (method === 'GET' && (q.get('scope') || 'active') === 'all') return true;
   if (method === 'POST' && path[2] === 'status') return true;
@@ -512,6 +606,17 @@ async function handle(req: H.ApiRequest, res: H.ApiResponse): Promise<unknown> {
           { key: 'vat_rate', value: VAT_RATE, note_en: 'VAT rate' }
         ]
       });
+    }
+    if (path[0] === 'z') {
+      // The end-of-day Z report: the day's takings from the same rows the dashboard reads, plus
+      // the cash the owner counted against what the day says should be in the drawer.
+      if (method === 'GET') return json(res, 200, await zReport(String(q.get('day') || '')));
+      if (method === 'POST') {
+        const body = await readBody(req);
+        const saved = await saveCashCount(String(body.day || ''), body);
+        await audit('staff', 'create', 'cash_count', saved.day, req, rid, { counted: saved.counted, non_cash: saved.non_cash });
+        return json(res, 200, await zReport(saved.day));
+      }
     }
     if (path[0] === 'track' && method === 'GET' && path.length === 2) {
       res.setHeader('content-type', 'text/html; charset=utf-8');
