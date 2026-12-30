@@ -5,7 +5,16 @@ const staffKey = process.env.ZAAFFARAN_STAFF_KEY || '';
 let passed = 0;
 let failed = 0;
 
+// Every case gets its own client identity. The limiter keys on the forwarded address, and with one
+// address for the whole run the cases spend each other's budget: the tracking case was refused with
+// 429 by calls another case had already made. A case that is about the limiter pins one address for
+// itself and still reaches the limit.
+let caseIp = '10.9.0.1';
+let caseNo = 0;
+
 async function test(name, fn) {
+  caseNo += 1;
+  caseIp = `10.9.${Math.floor(caseNo / 250)}.${(caseNo % 250) + 1}`;
   try {
     await fn();
     passed++;
@@ -17,7 +26,7 @@ async function test(name, fn) {
 }
 
 async function call(path, options = {}) {
-  const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
+  const headers = Object.assign({ 'Content-Type': 'application/json', 'x-forwarded-for': caseIp }, options.headers || {});
   const res = await fetch(base + path, Object.assign({}, options, { headers }));
   const body = await res.json().catch(() => ({}));
   return { status: res.status, body, headers: res.headers };
