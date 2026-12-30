@@ -11,6 +11,14 @@
   },
   "rewrites": [
     {
+      "source": "/track.js",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/track/:token",
+      "destination": "/api/index"
+    },
+    {
       "source": "/dashboard",
       "destination": "/api/index"
     },

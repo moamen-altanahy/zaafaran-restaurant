@@ -11,7 +11,8 @@ http.createServer((req: IncomingMessage, res: ServerResponse) => {
   const u = new URL(req.url || '/', 'http://localhost');
   // /status and /demo are pages the function renders; on Vercel vercel.json rewrites them here,
   // and on a plain Node host (Render) this server has to do the same mapping itself.
-  const PAGE = { '/status': 'status-page', '/demo': 'demo-page', '/dashboard': 'index', '/dashboard.css': 'index', '/dashboard.js': 'index' }[u.pathname.replace(/\/$/, '')];
+  if (/^\/track\/[^/]+$/.test(u.pathname.replace(/\/$/, ''))) return apiFor('index')(req, res);
+  const PAGE = { '/status': 'status-page', '/demo': 'demo-page', '/dashboard': 'index', '/track.js': 'index', '/dashboard.css': 'index', '/dashboard.js': 'index' }[u.pathname.replace(/\/$/, '')];
   if (PAGE) return apiFor(PAGE)(req, res);
   if (u.pathname.startsWith('/api/')) {
     (req as unknown as { query: Record<string, string> }).query = Object.fromEntries(u.searchParams.entries());
