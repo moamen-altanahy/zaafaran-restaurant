@@ -82,3 +82,14 @@ body{padding-inline-start:200px}
   .ticket.on{display:block !important;position:static;width:58mm}
   html,body{background:#fff !important}
 }
+
+/* The customer's tracking page: four steps, the reached ones filled. */
+.steps{display:flex;gap:0;margin:14px 0 6px}
+.step{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;color:#6b7a72;position:relative}
+.step i{width:14px;height:14px;border-radius:50%;background:#dfe7e3;border:2px solid #dfe7e3;display:block}
+.step::before{content:"";position:absolute;top:7px;inset-inline-start:50%;width:100%;height:2px;background:#dfe7e3;z-index:-1}
+.step:last-child::before{display:none}
+.step.on{color:#0f5f4a;font-weight:700}
+.step.on i{background:#0f5f4a;border-color:#0f5f4a}
+.step.on::before{background:#0f5f4a}
+.step.off i{background:#c9c9c9;border-color:#c9c9c9}
