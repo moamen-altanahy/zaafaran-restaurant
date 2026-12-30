@@ -19,6 +19,7 @@ const state = {
     kitchen: [],
     dishesAdmin: [],
     stats: null,
+    z: null,
     statsError: '',
     error: '',
     busy: false,
@@ -100,8 +101,10 @@ function setTab(tab) {
     render();
     if (tab === 'kitchen')
         loadKitchen();
-    if (tab === 'reports')
+    if (tab === 'reports') {
         loadStats();
+        loadZ();
+    }
     if (tab === 'manage')
         loadMenuAdmin();
     window.scrollTo({ top: 0 });
@@ -334,6 +337,39 @@ function renderReports() {
     <div class="top-item"><span>جاهزة</span><b>${s.live.ready}</b></div>
     <div class="top-item"><span>تم تسليمها</span><b>${s.live.delivered}</b></div>
     <button class="ghost" id="statsRefresh" style="margin-top:10px">تحديث الأرقام</button>
+  </div>
+  ${renderZ()}`;
+}
+// The end of the day: the takings from the same rows the dashboard reads, and the cash the owner
+// counted against what the day says should be in the drawer.
+function renderZ() {
+    const z = state.z;
+    if (!z)
+        return `<div class="card"><div class="section-title"><h2>تقرير آخر اليوم (Z)</h2></div><p class="desc">جاري التحميل…</p></div>`;
+    const s2 = z.sales;
+    const diff = z.cash ? z.cash.difference : 0;
+    const diffCls = z.cash ? (Math.abs(diff) < 0.01 ? 'pos' : 'neg') : '';
+    return `<div class="card">
+    <div class="section-title"><h2>تقرير آخر اليوم (Z)</h2><span>${esc(z.day)}</span></div>
+    <div class="kpis">
+      <div class="kpi"><span>عدد الطلبات</span><b>${s2.orders}</b></div>
+      <div class="kpi"><span>المبيعات قبل الضريبة</span><b>${money(s2.sales)}</b></div>
+      <div class="kpi"><span>ضريبة القيمة المضافة</span><b>${money(s2.vat)}</b></div>
+      <div class="kpi"><span>الإجمالي المحصّل</span><b>${money(s2.gross)}</b></div>
+    </div>
+    <div class="top-item"><span>التوصيل</span><b>${money(s2.delivery)}</b></div>
+    <div class="top-item"><span>متوسط الطلب</span><b>${money(s2.average)}</b></div>
+    <div class="top-item"><span>طلبات ملغية</span><b>${s2.cancelled}</b></div>
+    ${z.by_zone.map((x) => `<div class="top-item"><span>${esc(x.zone)}</span><b>${money(x.gross)} · ${x.orders} طلب</b></div>`).join('')}
+    <div class="section-title" style="margin-top:12px"><h2>الدرج</h2><span>الكاش مقابل المسجّل</span></div>
+    <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <input class="search" id="zCounted" placeholder="الكاش الموجود" inputmode="decimal" value="${z.cash ? z.cash.counted : ''}">
+      <input class="search" id="zNonCash" placeholder="فيزا وأونلاين" inputmode="decimal" value="${z.cash ? z.cash.non_cash : ''}">
+      <button class="add" id="zSave" type="button">احفظ وأغلق اليوم</button>
+    </div>
+    ${z.cash ? `<div class="top-item"><span>المتوقع في الدرج</span><b>${money(z.cash.expected_cash)}</b></div>
+    <div class="top-item"><span>الفرق</span><b class="${diffCls}">${money(z.cash.difference)}</b></div>` :
+        '<p class="desc">اكتب الكاش اللي عدّيته، والتقرير هيقول الفرق بينه وبين اللي اليوم سجّله.</p>'}
   </div>`;
 }
 function render() {
@@ -475,6 +511,24 @@ function bind() {
             setTimeout(clear, 1500);
         };
     });
+    const zSave = byId('zSave');
+    if (zSave) {
+        zSave.onclick = async () => {
+            const counted = byId('zCounted');
+            const nonCash = byId('zNonCash');
+            try {
+                state.z = await api('z', { method: 'POST', body: JSON.stringify({
+                        counted: Number(counted && counted.value || 0),
+                        non_cash: Number(nonCash && nonCash.value || 0),
+                    }) });
+                toast('تم حفظ تقرير اليوم');
+                render();
+            }
+            catch (e) {
+                toast(e.message);
+            }
+        };
+    }
     const copyLink = byId('copyLink');
     if (copyLink) {
         copyLink.onclick = async () => {
@@ -518,9 +572,11 @@ function bind() {
             const input = byId('staffKey');
             saveStaffKey((input && input.value || '').trim());
             state.stats = null;
+            state.z = null;
             state.statsError = '';
             render();
             void loadStats();
+            void loadZ();
         };
     }
     document.querySelectorAll('[data-move]').forEach((b) => {
@@ -604,6 +660,16 @@ async function loadKitchen() {
     catch {
         /* the board keeps the orders it already shows */
     }
+}
+async function loadZ() {
+    try {
+        state.z = await api('z');
+    }
+    catch {
+        state.z = null;
+    }
+    if (state.tab === 'reports')
+        render();
 }
 async function loadStats() {
     try {
