@@ -130,6 +130,42 @@ test('the kitchen board shows the active order, and a locked deployment refuses 
   }
 });
 
+test('the kitchen prints a 58mm ticket for one order', async ({ page, request }) => {
+  // window.print blocks on a real printer dialog, so the test watches the ticket itself and
+  // counts that the print was asked for, which is the part the page owns.
+  await page.addInitScript(() => {
+    (window as unknown as { print: () => void }).print = () => {
+      const w = window as unknown as { __printed?: number };
+      w.__printed = (w.__printed || 0) + 1;
+    };
+  });
+  const menu = await request.get('/api/menu');
+  const dishes = (await menu.json()).dishes as { id: number; price: number }[];
+  const dish = dishes[0];
+  const qty = Math.max(1, Math.ceil(60 / dish.price));
+  const created = await request.post('/api/orders', {
+    data: {
+      items: [{ dish_id: dish.id, qty }], zone: 'pickup',
+      customer_name: 'عميل التذكرة', phone: '01012345678', address: '',
+    },
+  });
+  expect(created.status()).toBe(201);
+  const order = (await created.json()).order as { public_id: string };
+
+  await page.goto('/?tab=kitchen');
+  const card = page.locator('.kcard', { hasText: order.public_id });
+  await expect(card).toBeVisible();
+  await card.getByRole('button', { name: 'طباعة التذكرة' }).click();
+
+  const ticket = page.locator('#ticket');
+  await expect(ticket).toBeVisible();
+  await expect(ticket).toContainText(order.public_id);      // the number the kitchen calls out
+  await expect(ticket).toContainText('01012345678');         // the phone to call back
+  await expect(ticket).toContainText('× ' + qty);            // the quantity to cook
+  await expect(ticket).toContainText('زعفران');
+  expect(await page.evaluate(() => (window as unknown as { __printed?: number }).__printed)).toBe(1);
+});
+
 test('the status page renders the nine-point standard', async ({ page }) => {
   const response = await page.goto('/status');
   expect(response?.status()).toBe(200);

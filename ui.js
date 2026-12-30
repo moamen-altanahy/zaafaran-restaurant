@@ -202,6 +202,24 @@ function renderTrack() {
     <button class="ghost" id="trackRefresh" style="margin-top:12px">تحديث الحالة</button>
   </div>`;
 }
+function ticketHtml(o) {
+    const config = state.config;
+    const zone = config.zones[o.zone] ? config.zones[o.zone].label : o.zone;
+    const when = new Date().toLocaleString('en-GB', { hour12: false });
+    const lines = o.items
+        .map((i) => `<div class="tline"><span>${esc(i.name)}</span><b>× ${i.qty}</b></div>`)
+        .join('');
+    return `<div class="tshop">زعفران · Zaafaran</div>
+  <div class="tnum">${esc(o.public_id)}</div>
+  <div class="tmeta">${esc(when)}</div>
+  <div class="tmeta">${esc(zone)} · ${esc(o.phone)}</div>
+  <hr>
+  ${lines}
+  <hr>
+  <div class="tline"><span>الإجمالي</span><b>${money(o.total)}</b></div>
+  <div class="tmeta">${esc(o.customer_name)}</div>
+  <div class="tmeta">${o.status === 'new' ? 'جديد' : config.labels[o.status]}</div>`;
+}
 function renderKitchen() {
     const config = state.config;
     if (!state.kitchen.length)
@@ -215,6 +233,7 @@ function renderKitchen() {
       ${o.status === 'preparing' ? `<button class="go" data-move="${o.public_id}" data-to="ready">جاهز</button>` : ''}
       ${o.status === 'ready' ? `<button class="go" data-move="${o.public_id}" data-to="delivered">تم التسليم</button>` : ''}
       ${o.status === 'new' || o.status === 'preparing' ? `<button class="bad" data-move="${o.public_id}" data-to="cancelled">إلغاء</button>` : ''}
+      <button class="ghost" data-print="${o.public_id}" type="button">طباعة التذكرة</button>
     </div>
   </div>`;
     const columns = [['new', 'جديد'], ['preparing', 'بيتحضر'], ['ready', 'جاهز للتسليم']];
@@ -428,6 +447,24 @@ function bind() {
             catch (e) {
                 toast(e.message);
             }
+        };
+    });
+    document.querySelectorAll('[data-print]').forEach((b) => {
+        b.onclick = () => {
+            const o = state.kitchen.find((k) => k.public_id === b.dataset.print);
+            if (!o)
+                return;
+            const ticket = byId('ticket');
+            if (!ticket)
+                return;
+            ticket.innerHTML = ticketHtml(o);
+            ticket.classList.add('on');
+            // the browser prints only the ticket: everything else is hidden by the print stylesheet.
+            // It stays on screen until the print dialog has actually finished with it.
+            const clear = () => ticket.classList.remove('on');
+            window.addEventListener('afterprint', clear, { once: true });
+            window.print();
+            setTimeout(clear, 1500);
         };
     });
     const newGo = byId('newGo');
