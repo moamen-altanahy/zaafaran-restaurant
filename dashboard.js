@@ -252,7 +252,7 @@ exports.PAGE = String.raw `<!doctype html>
         role:"Zaafaran restaurant · real orders from the app's own database",status:"System status",home:"The app",source:"Source",
         bar:"bar: share of revenue",right:"right: delivered %"},
     ar:{crumb:"مطعم زعفران · الطلبات",delivered:"تم تسليمها",revenue:"الإيراد",orders:"الطلبات",aov:"متوسط الطلب",
-        late:"تسليم متأخر",of:"من إجمالي الإيراد",whole:"المطعم كله",search:"ابحث في الشجرة",reset:"إعادة",
+        late:"لم تُسلَّم",of:"من إجمالي الإيراد",whole:"المطعم كله",search:"ابحث في الشجرة",reset:"إعادة",
         replay:"إعادة العرض",export:"تصدير",tabState:"المنطقة",tabCategory:"الحالة",tabMonth:"الصنف",tabPayment:"اليوم",
         periods:"يومًا بيوم",gold:"الخط الذهبي هو أفضل يوم",largest:"أكبر البنود",all:"الكل",other:"أخرى",
         levels:"المستويات",best:"الأفضل",worst:"الأضعف",bestIs:"أفضل بند هو",worstIs:"وأضعف بند هو",
@@ -550,7 +550,7 @@ exports.PAGE = String.raw `<!doctype html>
     el("lStatus").textContent=t("status");
     el("lHome").textContent=t("home");
     el("lSource").textContent=t("source");
-    var labels={state:"tabState",category:"tabCategory",month:"tabMonth",payment:"tabPayment"};
+    var labels={zone:"tabState",status:"tabCategory",dish:"tabMonth",day:"tabPayment"};
     Array.prototype.forEach.call(document.querySelectorAll("#tabs button"),function(b){b.textContent=t(labels[b.getAttribute("data-tab")]);});
     el("lang-en").classList.toggle("on",LANG==="en");
     el("lang-ar").classList.toggle("on",LANG==="ar");
