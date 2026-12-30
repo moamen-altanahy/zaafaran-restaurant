@@ -268,6 +268,28 @@ await test('changing a dish that does not exist is a 404', async () => {
   if (r.status !== 404) throw new Error('unknown dish answered ' + r.status);
 });
 
+// The customer's tracking link: a signed token opens exactly one order and nothing else.
+await test('a tracking link opens its own order and no other', async () => {
+  // the order and its token come from the case above: placing another one here would spend the
+  // ordering rate budget that the limiter case needs
+  if (!orderId || !ownerToken) throw new Error('no order from the earlier case');
+  const order = { public_id: orderId };
+  const token = ownerToken;
+
+  const mine = await call('/api/track?t=' + encodeURIComponent(token));
+  if (mine.status !== 200) throw new Error('track answered ' + mine.status);
+  if (mine.body.order.public_id !== order.public_id) throw new Error('the wrong order came back');
+  if (mine.body.order.phone) throw new Error('the tracking answer must not carry the phone');
+  if (!Array.isArray(mine.body.order.items) || !mine.body.order.items.length) throw new Error('no items on the tracking answer');
+});
+
+await test('a made-up tracking token opens nothing', async () => {
+  const r = await call('/api/track?t=not-a-real-token');
+  if (r.status !== 401) throw new Error('a bad token answered ' + r.status);
+  const none = await call('/api/track');
+  if (none.status !== 401) throw new Error('no token answered ' + none.status);
+});
+
 await test('the ops status route is reachable', async () => {
   const r = await call('/api/ops/status');
   if (r.status !== 200) throw new Error('ops/status answered ' + r.status);

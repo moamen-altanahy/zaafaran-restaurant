@@ -54,6 +54,7 @@ const H = __importStar(require("../lib/hardening"));
 const O = __importStar(require("../lib/observability"));
 const A = __importStar(require("../lib/auth"));
 const dash = __importStar(require("../dashboard"));
+const track_page_1 = require("../track-page");
 // Values the health and status answers report, so a run can be tied to a commit.
 const APP_NAME = 'zaafaran';
 const APP_VERSION = process.env.APP_VERSION || '1.2.0';
@@ -525,6 +526,33 @@ async function handle(req, res) {
                     { key: 'vat_rate', value: pricing_1.VAT_RATE, note_en: 'VAT rate' }
                 ]
             });
+        }
+        if (path[0] === 'track' && method === 'GET' && path.length === 2) {
+            res.setHeader('content-type', 'text/html; charset=utf-8');
+            res.setHeader('content-security-policy', "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'");
+            return res.end(track_page_1.TRACK_HTML);
+        }
+        if (path[0] === 'track.js' && method === 'GET') {
+            res.setHeader('content-type', 'text/javascript; charset=utf-8');
+            res.setHeader('content-security-policy', "default-src 'none'");
+            return res.end(track_page_1.TRACK_JS);
+        }
+        if (path[0] === 'track' && method === 'GET' && path.length === 1) {
+            // The link the customer shares carries a signed token, never a bare order id: knowing the
+            // number of somebody else's order must not open it.
+            const token = String(q.get('t') || '');
+            const claim = A.verify(token);
+            if (!claim || claim.kind !== 'order' || !claim.id)
+                return fail(res, 401, 'رابط التتبع غير صالح');
+            const order = await orderDetail(String(claim.id));
+            if (!order)
+                return fail(res, 404, 'الطلب غير موجود');
+            // what a customer may see about their own order, and nothing else
+            return json(res, 200, { order: {
+                    public_id: order.public_id, status: order.status, zone: order.zone,
+                    total: order.total, vat: order.vat, delivery_fee: order.delivery_fee,
+                    created_at: order.created_at, items: order.items,
+                } });
         }
         if (path[0] === 'menu' && method === 'GET')
             return cachedJson(req, res, { dishes: await getMenu() });

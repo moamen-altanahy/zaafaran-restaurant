@@ -83,6 +83,7 @@ interface State {
   query: string;
   zone: string;
   placed: Order | null;
+  trackToken: string;
   trackId: string;
   track: Order | null;
   kitchen: KitchenOrder[];
@@ -106,6 +107,7 @@ const state: State = {
   query: '',
   zone: 'maadi',
   placed: null,
+  trackToken: '',
   trackId: '',
   track: null,
   kitchen: [],
@@ -296,6 +298,13 @@ function renderTrack(): string {
     ['delivered', 'تم التسليم'],
   ];
   const idx = steps.findIndex((s) => s[0] === o.status);
+  // The link he can share: it carries a signed token, so opening it shows this order only.
+  const share = state.trackToken
+    ? `<div class="card"><div class="section-title"><h2>رابط تتبع الطلب</h2><span>يتفتح من أي موبايل</span></div>
+      <input id="trackLink" readonly value="${esc(location.origin + '/track/' + state.trackToken)}">
+      <button class="ghost" id="copyLink" type="button">انسخ الرابط</button>
+      <p class="desc">الرابط بيعرض حالة الطلب ده بس، ومش بيفتح طلبات حد تاني.</p></div>`
+    : '';
   return `<div class="section-title"><h2>طلب ${o.public_id}</h2><span>${new Date(o.created_at).toLocaleString('ar-EG')}</span></div>
   <div class="card">
     <ul class="timeline">${steps
@@ -566,6 +575,20 @@ function bind(): void {
       setTimeout(clear, 1500);
     };
   });
+  const copyLink = byId<HTMLButtonElement>('copyLink');
+  if (copyLink) {
+    copyLink.onclick = async () => {
+      const input = byId<HTMLInputElement>('trackLink');
+      if (!input) return;
+      try {
+        await navigator.clipboard.writeText(input.value);
+        toast('اتنسخ');
+      } catch {
+        input.select();
+        toast('اختار الرابط وانسخه');
+      }
+    };
+  }
   const newGo = byId<HTMLButtonElement>('newGo');
   if (newGo) {
     newGo.onclick = async () => {
@@ -623,7 +646,7 @@ async function placeOrder(): Promise<void> {
   state.busy = true;
   render();
   try {
-    const { order } = await api<{ order: Order }>('orders', {
+    const { order, token } = await api<{ order: Order; token: string }>('orders', {
       method: 'POST',
       body: JSON.stringify({
         items: state.cart.map((l) => ({ dish_id: l.id, qty: l.qty })),
@@ -637,6 +660,7 @@ async function placeOrder(): Promise<void> {
     saveCart();
     state.busy = false;
     state.placed = order;
+    state.trackToken = token;
     state.track = order;
     state.trackId = order.public_id;
     toast('تم إنشاء الطلب ' + order.public_id);

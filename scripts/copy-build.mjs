@@ -11,6 +11,7 @@ const copies = [
   ['dist/status', 'status'],
   ['dist/ui.js', 'ui.js'],
   ['dist/dashboard.js', 'dashboard.js'],
+  ['dist/track-page.js', 'track-page.js'],
   ['dist/server.js', 'server.js'],
 ];
 
