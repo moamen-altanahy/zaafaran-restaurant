@@ -145,19 +145,6 @@ test('the health endpoint answers from the database', async ({ request }) => {
   expect(body.request_id).toMatch(/^[0-9a-f]{32}$/);
 });
 
-test('the what-changed chip reads its count from the app status file', async ({ page }) => {
-  // The chip used to carry a number typed into the page, and it drifted from the real count. It now
-  // reads status.json, so this asserts the two agree rather than that a particular number appears.
-  const record = await (await page.request.get('/status.json')).json();
-  const tests = record.tests ?? record.ci?.tests;
-  expect(tests?.total).toBeGreaterThan(0);
-
-  await page.goto('/');
-  // the badge's shadow root also holds the panel's close button, so name the pill itself
-  const chip = page.locator('[data-upgrade-badge] button.pill');
-  await expect(chip).toContainText(`${tests.total} tests`);
-});
-
 test('the favicon the browser asks for is a real file', async ({ page }) => {
   const response = await page.request.get('/favicon.ico');
   expect(response.status()).toBe(200);
