@@ -97,6 +97,7 @@ interface State {
   kitchen: KitchenOrder[];
   dishesAdmin: Dish[];
   stats: Stats | null;
+  demo: DemoState | null;
   z: ZReport | null;
   statsError: string;
   error: string;
@@ -122,6 +123,7 @@ const state: State = {
   kitchen: [],
   dishesAdmin: [],
   stats: null,
+  demo: null,
   z: null,
   statsError: '',
   error: '',
@@ -783,6 +785,68 @@ async function loadStats(): Promise<void> {
   if (state.tab === 'reports') render();
 }
 
+type DemoState = { active: boolean; expires_in_minutes: number; max_orders: number };
+
+// The demo entry: a visitor can try the whole app, kitchen and Z report included, on their own
+// seeded rows. The banner has to be visible the whole time, and it says where the reset is.
+const DEMO_CSS = `<style>
+#demoBar{position:sticky;top:0;z-index:60;display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;
+  padding:8px 10px;background:#3b2a00;color:#ffe6a8;font-size:13px;border-bottom:1px solid #6b4d00}
+#demoBar[hidden]{display:none}
+#demoBar b{color:#fff}
+#demoBar button{font:inherit;font-size:12px;padding:5px 10px;border-radius:999px;border:1px solid #8a6a12;background:#4d3a05;color:#ffe6a8}
+#demoStart{position:fixed;inset-inline-end:12px;bottom:12px;z-index:55;font:inherit;font-size:13px;font-weight:700;
+  padding:10px 16px;border-radius:999px;border:0;background:#0f7b4f;color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+</style>`;
+
+function demoPaint(): void {
+  if (!document.getElementById('demoStyle')) {
+    const st = document.createElement('style');
+    st.id = 'demoStyle';
+    st.textContent = DEMO_CSS.replace(/^<style>|<\/style>$/g, '');
+    document.head.appendChild(st);
+  }
+  let bar = document.getElementById('demoBar');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'demoBar';
+    document.body.insertBefore(bar, document.body.firstChild);
+  }
+  const on = Boolean(state.demo && state.demo.active);
+  (bar as HTMLElement).hidden = !on;
+  if (on) {
+    bar.innerHTML =
+      '<span>جلسة تجربة · <b>Demo session</b> — البيانات تجريبية وتُمسح بعد ساعتين. Demo data, cleared after two hours.</span>' +
+      '<button id="demoReset" type="button">إعادة · Reset</button>' +
+      '<button id="demoExit" type="button">خروج · Exit</button>';
+    const r = document.getElementById('demoReset') as HTMLButtonElement | null;
+    if (r) r.onclick = async () => { await api('demo/reset', { method: 'POST' }); location.reload(); };
+    const x = document.getElementById('demoExit') as HTMLButtonElement | null;
+    if (x) x.onclick = async () => { await api('demo/exit', { method: 'POST' }); location.reload(); };
+  }
+  let pill = document.getElementById('demoStart') as HTMLButtonElement | null;
+  if (!on && !pill) {
+    pill = document.createElement('button');
+    pill.id = 'demoStart';
+    pill.type = 'button';
+    pill.textContent = 'جرّبه · Try it';
+    document.body.appendChild(pill);
+  }
+  if (pill) {
+    (pill as HTMLElement).hidden = on;
+    pill.onclick = async () => { await api('demo', { method: 'POST' }); location.reload(); };
+  }
+}
+
+async function loadDemo(): Promise<void> {
+  try {
+    state.demo = await api<DemoState>('demo');
+  } catch {
+    state.demo = { active: false, expires_in_minutes: 120, max_orders: 20 };
+  }
+  demoPaint();
+}
+
 async function boot(): Promise<void> {
   try {
     const [cfg, menu] = await Promise.all([api<Config>('config'), api<{ dishes: Dish[] }>('menu')]);
@@ -799,6 +863,7 @@ async function boot(): Promise<void> {
   } else {
     render();
   }
+  void loadDemo();
   setInterval(loadKitchen, 15000);
 }
 
