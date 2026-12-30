@@ -19,6 +19,7 @@ const state = {
     kitchen: [],
     dishesAdmin: [],
     stats: null,
+    demo: null,
     z: null,
     statsError: '',
     error: '',
@@ -683,6 +684,66 @@ async function loadStats() {
     if (state.tab === 'reports')
         render();
 }
+// The demo entry: a visitor can try the whole app, kitchen and Z report included, on their own
+// seeded rows. The banner has to be visible the whole time, and it says where the reset is.
+const DEMO_CSS = `<style>
+#demoBar{position:sticky;top:0;z-index:60;display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;
+  padding:8px 10px;background:#3b2a00;color:#ffe6a8;font-size:13px;border-bottom:1px solid #6b4d00}
+#demoBar[hidden]{display:none}
+#demoBar b{color:#fff}
+#demoBar button{font:inherit;font-size:12px;padding:5px 10px;border-radius:999px;border:1px solid #8a6a12;background:#4d3a05;color:#ffe6a8}
+#demoStart{position:fixed;inset-inline-end:12px;bottom:12px;z-index:55;font:inherit;font-size:13px;font-weight:700;
+  padding:10px 16px;border-radius:999px;border:0;background:#0f7b4f;color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+</style>`;
+function demoPaint() {
+    if (!document.getElementById('demoStyle')) {
+        const st = document.createElement('style');
+        st.id = 'demoStyle';
+        st.textContent = DEMO_CSS.replace(/^<style>|<\/style>$/g, '');
+        document.head.appendChild(st);
+    }
+    let bar = document.getElementById('demoBar');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'demoBar';
+        document.body.insertBefore(bar, document.body.firstChild);
+    }
+    const on = Boolean(state.demo && state.demo.active);
+    bar.hidden = !on;
+    if (on) {
+        bar.innerHTML =
+            '<span>جلسة تجربة · <b>Demo session</b> — البيانات تجريبية وتُمسح بعد ساعتين. Demo data, cleared after two hours.</span>' +
+                '<button id="demoReset" type="button">إعادة · Reset</button>' +
+                '<button id="demoExit" type="button">خروج · Exit</button>';
+        const r = document.getElementById('demoReset');
+        if (r)
+            r.onclick = async () => { await api('demo/reset', { method: 'POST' }); location.reload(); };
+        const x = document.getElementById('demoExit');
+        if (x)
+            x.onclick = async () => { await api('demo/exit', { method: 'POST' }); location.reload(); };
+    }
+    let pill = document.getElementById('demoStart');
+    if (!on && !pill) {
+        pill = document.createElement('button');
+        pill.id = 'demoStart';
+        pill.type = 'button';
+        pill.textContent = 'جرّبه · Try it';
+        document.body.appendChild(pill);
+    }
+    if (pill) {
+        pill.hidden = on;
+        pill.onclick = async () => { await api('demo', { method: 'POST' }); location.reload(); };
+    }
+}
+async function loadDemo() {
+    try {
+        state.demo = await api('demo');
+    }
+    catch {
+        state.demo = { active: false, expires_in_minutes: 120, max_orders: 20 };
+    }
+    demoPaint();
+}
 async function boot() {
     try {
         const [cfg, menu] = await Promise.all([api('config'), api('menu')]);
@@ -694,6 +755,22 @@ async function boot() {
         return;
     }
     saveCart();
+    // A link from the portfolio says ?demo=1: start a session and get out of the way.
+    const params = new URLSearchParams(location.search);
+    if (params.get('demo') === '1') {
+        try {
+            const started = await api('demo', { method: 'POST' });
+            if (started && started.demo) {
+                params.delete('demo');
+                const rest = params.toString();
+                location.replace(location.pathname + (rest ? '?' + rest : ''));
+                return;
+            }
+        }
+        catch {
+            /* a failed start leaves the normal shop in place */
+        }
+    }
     const t = new URLSearchParams(location.search).get('tab');
     if (t && ['menu', 'cart', 'track', 'kitchen', 'manage', 'reports'].includes(t)) {
         setTab(t);
@@ -701,6 +778,7 @@ async function boot() {
     else {
         render();
     }
+    void loadDemo();
     setInterval(loadKitchen, 15000);
 }
 document.querySelectorAll('#tabbar button').forEach((b) => {

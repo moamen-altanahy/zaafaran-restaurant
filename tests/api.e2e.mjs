@@ -5,7 +5,16 @@ const staffKey = process.env.ZAAFFARAN_STAFF_KEY || '';
 let passed = 0;
 let failed = 0;
 
+// Every case gets its own client identity. The limiter keys on the forwarded address, and with one
+// address for the whole run the cases spend each other's budget: the tracking case was refused with
+// 429 by calls another case had already made. A case that is about the limiter pins one address for
+// itself and still reaches the limit.
+let caseIp = '10.9.0.1';
+let caseNo = 0;
+
 async function test(name, fn) {
+  caseNo += 1;
+  caseIp = `10.9.${Math.floor(caseNo / 250)}.${(caseNo % 250) + 1}`;
   try {
     await fn();
     passed++;
@@ -17,7 +26,7 @@ async function test(name, fn) {
 }
 
 async function call(path, options = {}) {
-  const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
+  const headers = Object.assign({ 'Content-Type': 'application/json', 'x-forwarded-for': caseIp }, options.headers || {});
   const res = await fetch(base + path, Object.assign({}, options, { headers }));
   const body = await res.json().catch(() => ({}));
   return { status: res.status, body, headers: res.headers };
@@ -187,8 +196,12 @@ await test('an unknown route answers 404', async () => {
 });
 
 await test('ordering has its own tighter limit and answers 429', async () => {
+  // This case runs as its own client, so it starts with the whole budget. The budget is the
+  // configured one, and the attempt count follows it: the first call over the limit is the one
+  // that must answer 429, and it must carry Retry-After.
+  const limit = Number(process.env.ORDER_THROTTLE_LIMIT || 8);
   let limited = 0;
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < limit + 2; i++) {
     const r = await call('/api/orders', { method: 'POST', body: JSON.stringify({ items: [], zone: 'maadi' }) });
     if (r.status === 429) {
       limited++;
@@ -293,6 +306,34 @@ await test('a made-up tracking token opens nothing', async () => {
 await test('the ops status route is reachable', async () => {
   const r = await call('/api/ops/status');
   if (r.status !== 200) throw new Error('ops/status answered ' + r.status);
+});
+
+await test('a demo session seeds its own rows and leaves the real ones alone', async () => {
+  const real = await call('/api/orders?scope=active', { headers: staffKey ? { 'x-staff-key': staffKey } : {} });
+  const realBefore = (real.body.orders || []).length;
+  const started = await call('/api/demo', { method: 'POST' });
+  if (started.status !== 201) throw new Error('demo start answered ' + started.status);
+  const cookie = String(started.headers.get('set-cookie') || '').split(';')[0];
+  if (!/^zfdemo=[a-f0-9]{20}$/.test(cookie)) throw new Error('no demo cookie came back: ' + cookie);
+  const mine = await call('/api/orders?scope=active', { headers: { cookie } });
+  if (!(mine.body.orders || []).length) throw new Error('the demo kitchen is empty');
+  const still = await call('/api/orders?scope=active', { headers: staffKey ? { 'x-staff-key': staffKey } : {} });
+  if ((still.body.orders || []).length !== realBefore) throw new Error('a demo order reached the real board');
+  const z = await call('/api/z', { headers: { cookie } });
+  if (z.status !== 200) throw new Error('the demo Z report answered ' + z.status);
+  const reset = await call('/api/demo/reset', { method: 'POST', headers: { cookie } });
+  if (reset.status !== 200) throw new Error('reset answered ' + reset.status);
+  const left = await call('/api/demo/exit', { method: 'POST', headers: { cookie } });
+  if (left.status !== 200) throw new Error('exit answered ' + left.status);
+});
+
+await test('a demo visitor cannot see the real orders list', async () => {
+  const started = await call('/api/demo', { method: 'POST' });
+  const cookie = String(started.headers.get('set-cookie') || '').split(';')[0];
+  const all = await call('/api/orders?scope=all', { headers: { cookie } });
+  if (all.status !== 200) throw new Error('scope=all answered ' + all.status);
+  const ids = (all.body.orders || []).map((o) => String(o.public_id));
+  if (ids.some((id) => id.startsWith('ZF-2'))) throw new Error('a real order showed up in a demo session');
 });
 
 console.log(`RESULT: ${passed} passed, ${failed} failed`);

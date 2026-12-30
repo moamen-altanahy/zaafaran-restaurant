@@ -32,6 +32,14 @@ CREATE TABLE IF NOT EXISTS orders (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS note text;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS demo_id text;
+CREATE INDEX IF NOT EXISTS orders_demo ON orders (demo_id);
+CREATE TABLE IF NOT EXISTS demo_sessions (
+  id text PRIMARY KEY,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL,
+  orders_placed int NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS order_items (
   id bigserial PRIMARY KEY,
   order_id bigint NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
