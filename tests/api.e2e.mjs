@@ -196,8 +196,12 @@ await test('an unknown route answers 404', async () => {
 });
 
 await test('ordering has its own tighter limit and answers 429', async () => {
+  // This case runs as its own client, so it starts with the whole budget. The budget is the
+  // configured one, and the attempt count follows it: the first call over the limit is the one
+  // that must answer 429, and it must carry Retry-After.
+  const limit = Number(process.env.ORDER_THROTTLE_LIMIT || 8);
   let limited = 0;
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < limit + 2; i++) {
     const r = await call('/api/orders', { method: 'POST', body: JSON.stringify({ items: [], zone: 'maadi' }) });
     if (r.status === 429) {
       limited++;
