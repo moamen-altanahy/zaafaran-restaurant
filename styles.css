@@ -65,3 +65,20 @@ body{padding-inline-start:200px}
 #cartBar{bottom:20px;inset-inline-start:212px}
 .board{grid-template-columns:repeat(3,1fr);align-items:start}.kpis{grid-template-columns:repeat(4,1fr)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* The kitchen ticket: 58mm thermal paper, printed from the order card. The screen shows nothing of
+   it until a ticket is asked for; the print stylesheet then hides the app and prints only this. */
+.ticket{display:none}
+.ticket.on{display:block;position:fixed;inset-block-start:0;inset-inline-start:0;z-index:60;
+  width:58mm;background:#fff;color:#000;font:11px/1.35 'Courier New',monospace;padding:2mm}
+.ticket .tshop{text-align:center;font-weight:700;font-size:12px;margin-bottom:1mm}
+.ticket .tnum{text-align:center;font-size:15px;font-weight:700;letter-spacing:.5px}
+.ticket .tmeta{text-align:center;font-size:10px}
+.ticket .tline{display:flex;justify-content:space-between;gap:4px;font-size:11px}
+.ticket hr{border:0;border-top:1px dashed #000;margin:1.5mm 0}
+@media print{
+  @page{size:58mm auto;margin:0}
+  body>*{display:none !important}
+  .ticket.on{display:block !important;position:static;width:58mm}
+  html,body{background:#fff !important}
+}
