@@ -214,6 +214,57 @@ await test('the audit route is reachable and refuses without the key', async () 
   if (r.status !== 401) throw new Error('audit answered ' + r.status);
 });
 
+// The owner's menu screen: a dish added, a price changed, a dish sold out - each a row in the
+// database, each visible on the customer menu on the next read.
+await test('the menu refuses a write without the staff key', async () => {
+  const r = await call('/api/menu', { method: 'POST', body: JSON.stringify({ name_ar: 'تجربة', price: 50 }) });
+  if (r.status !== 401) throw new Error('menu write answered ' + r.status);
+});
+
+await test('a dish is added from the screen and shows on the customer menu', async () => {
+  const name = 'صنف اختبار ' + Date.now();
+  const r = await call('/api/menu', { method: 'POST', headers: { 'X-Staff-Key': staffKey },
+    body: JSON.stringify({ name_ar: name, price: 145.5, category: 'مشويات' }) });
+  if (r.status !== 201) throw new Error('add answered ' + r.status + ' ' + JSON.stringify(r.body));
+  if (Number(r.body.dish.price) !== 145.5) throw new Error('price stored as ' + r.body.dish.price);
+  const menu = await call('/api/menu?v=' + Date.now());
+  if (!menu.body.dishes.some((d) => d.name_ar === name)) throw new Error('the dish is not on the menu');
+  dishA = r.body.dish.id;
+});
+
+await test('a price change is written and read back', async () => {
+  const r = await call('/api/menu/' + dishA, { method: 'PATCH', headers: { 'X-Staff-Key': staffKey },
+    body: JSON.stringify({ price: 199 }) });
+  if (r.status !== 200 || Number(r.body.dish.price) !== 199) throw new Error('patch answered ' + r.status);
+  const menu = await call('/api/menu?v=' + Date.now());
+  const row = menu.body.dishes.find((d) => d.id === dishA);
+  if (!row || Number(row.price) !== 199) throw new Error('the price did not stick');
+});
+
+await test('a dish marked sold out leaves the orderable menu', async () => {
+  const r = await call('/api/menu/' + dishA, { method: 'PATCH', headers: { 'X-Staff-Key': staffKey },
+    body: JSON.stringify({ available: false }) });
+  if (r.status !== 200 || r.body.dish.available !== false) throw new Error('toggle answered ' + r.status);
+  const order = await call('/api/orders', { method: 'POST', body: JSON.stringify({
+    items: [{ dish_id: dishA, qty: 1 }], zone: 'pickup', customer_name: 'عميل', phone: '01012345678' }) });
+  if (order.status !== 400) throw new Error('a sold-out dish was orderable: ' + order.status);
+});
+
+await test('a price of zero and an empty name are refused', async () => {
+  const zero = await call('/api/menu', { method: 'POST', headers: { 'X-Staff-Key': staffKey },
+    body: JSON.stringify({ name_ar: 'بلا سعر', price: 0 }) });
+  if (zero.status !== 400) throw new Error('zero price answered ' + zero.status);
+  const blank = await call('/api/menu', { method: 'POST', headers: { 'X-Staff-Key': staffKey },
+    body: JSON.stringify({ name_ar: '', price: 50 }) });
+  if (blank.status !== 400) throw new Error('blank name answered ' + blank.status);
+});
+
+await test('changing a dish that does not exist is a 404', async () => {
+  const r = await call('/api/menu/999999', { method: 'PATCH', headers: { 'X-Staff-Key': staffKey },
+    body: JSON.stringify({ price: 50 }) });
+  if (r.status !== 404) throw new Error('unknown dish answered ' + r.status);
+});
+
 await test('the ops status route is reachable', async () => {
   const r = await call('/api/ops/status');
   if (r.status !== 200) throw new Error('ops/status answered ' + r.status);

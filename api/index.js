@@ -151,6 +151,70 @@ async function getMenu() {
      FROM dishes ORDER BY category, id`);
     return rows.map((r) => ({ ...r, price: Number(r.price) }));
 }
+const PRICE_MAX = 9999;
+const CATEGORIES = ['مشويات', 'أطباق رئيسية', 'فطار', 'ساندوتشات', 'حلويات', 'مشروبات'];
+function dishName(v, what) {
+    const name = String(v || '').trim();
+    if (name.length < 2)
+        throw Object.assign(new Error('اكتب ' + what), { status: 400 });
+    if (name.length > 80)
+        throw Object.assign(new Error(what + ' طويل جدًا'), { status: 400 });
+    return name;
+}
+function dishPrice(v) {
+    const price = Math.round(Number(v) * 100) / 100;
+    if (!Number.isFinite(price) || price <= 0)
+        throw Object.assign(new Error('اكتب سعر أكبر من صفر'), { status: 400 });
+    if (price > PRICE_MAX)
+        throw Object.assign(new Error('أقصى سعر ' + PRICE_MAX + ' ج.م'), { status: 400 });
+    return price;
+}
+// The owner adds a dish from a screen, without touching code: the row is the menu.
+async function createDish(body) {
+    const name_ar = dishName(body.name_ar, 'اسم الصنف بالعربي');
+    const name_en = String(body.name_en || name_ar).trim().slice(0, 80) || name_ar;
+    const category = String(body.category || '').trim() || CATEGORIES[0];
+    const price = dishPrice(body.price);
+    const prep = Math.min(Math.max(parseInt(String(body.prep_minutes || 15), 10) || 15, 1), 180);
+    const slug = 'dish-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+    const { rows } = await (0, db_1.query)(`INSERT INTO dishes (slug, name_ar, name_en, category, price, description, image_url, ingredients, prep_minutes, available)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+     RETURNING id, slug, name_ar, name_en, category, price, description, image_url, ingredients, prep_minutes, available`, [slug, name_ar, name_en, category, price, String(body.description || '') || null,
+        String(body.image_url || '') || null, String(body.ingredients || '') || null, prep, body.available === false ? false : true]);
+    const dish = rows[0];
+    return { ...dish, price: Number(dish.price) };
+}
+// A price change or a sold-out dish, from the same screen.
+async function updateDish(id, body) {
+    if (!Number.isInteger(id) || id <= 0)
+        throw Object.assign(new Error('صنف غير معروف'), { status: 400 });
+    const sets = [];
+    const args = [];
+    const put = (sql, v) => { args.push(v); sets.push(sql.replace('?', '$' + args.length)); };
+    if (body.price !== undefined)
+        put('price = ?', dishPrice(body.price));
+    if (body.available !== undefined)
+        put('available = ?', body.available === true || body.available === 'true');
+    if (body.name_ar !== undefined)
+        put('name_ar = ?', dishName(body.name_ar, 'اسم الصنف بالعربي'));
+    if (body.name_en !== undefined)
+        put('name_en = ?', String(body.name_en).trim().slice(0, 80));
+    if (body.category !== undefined)
+        put('category = ?', String(body.category).trim().slice(0, 40));
+    if (body.description !== undefined)
+        put('description = ?', String(body.description).slice(0, 400) || null);
+    if (body.prep_minutes !== undefined)
+        put('prep_minutes = ?', Math.min(Math.max(parseInt(String(body.prep_minutes), 10) || 15, 1), 180));
+    if (!sets.length)
+        throw Object.assign(new Error('مفيش حاجة تتغير'), { status: 400 });
+    args.push(id);
+    const { rows } = await (0, db_1.query)(`UPDATE dishes SET ${sets.join(', ')} WHERE id = $${args.length}
+     RETURNING id, slug, name_ar, name_en, category, price, description, image_url, ingredients, prep_minutes, available`, args);
+    if (!rows.length)
+        throw Object.assign(new Error('صنف غير موجود'), { status: 404 });
+    const dish = rows[0];
+    return { ...dish, price: Number(dish.price) };
+}
 async function createOrder(body) {
     const items = Array.isArray(body.items) ? body.items : [];
     if (!items.length)
@@ -254,6 +318,9 @@ const writeLimiter = new H.WindowLimiter(Number(process.env.THROTTLE_LIMIT || 12
 // Screens that show customer phone numbers or move money-bearing orders.
 function isStaffRoute(path, method, q) {
     if (path[0] === 'stats')
+        return true;
+    // the menu is the owner's: anyone may read it, only a caller with the staff key may change it
+    if (path[0] === 'menu' && method !== 'GET' && method !== 'HEAD')
         return true;
     if (path[0] !== 'orders')
         return false;
@@ -461,6 +528,16 @@ async function handle(req, res) {
         }
         if (path[0] === 'menu' && method === 'GET')
             return cachedJson(req, res, { dishes: await getMenu() });
+        if (path[0] === 'menu' && path.length === 1 && method === 'POST') {
+            const dish = await createDish(await readBody(req));
+            await audit('staff', 'create', 'dish', String(dish.id), req, rid, { name: dish.name_ar, price: dish.price });
+            return json(res, 201, { dish });
+        }
+        if (path[0] === 'menu' && path.length === 2 && (method === 'PATCH' || method === 'PUT')) {
+            const dish = await updateDish(Number(path[1]), await readBody(req));
+            await audit('staff', 'update', 'dish', String(path[1]), req, rid, { price: dish.price, available: dish.available });
+            return json(res, 200, { dish });
+        }
         if (path[0] === 'stats' && method === 'GET')
             return json(res, 200, H.pickSection(await stats(), q.get('section')));
         if (path[0] === 'orders') {

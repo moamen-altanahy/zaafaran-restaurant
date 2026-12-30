@@ -16,6 +16,7 @@ const state = {
     trackId: '',
     track: null,
     kitchen: [],
+    dishesAdmin: [],
     stats: null,
     statsError: '',
     error: '',
@@ -100,6 +101,8 @@ function setTab(tab) {
         loadKitchen();
     if (tab === 'reports')
         loadStats();
+    if (tab === 'manage')
+        loadMenuAdmin();
     window.scrollTo({ top: 0 });
 }
 function dishCard(d) {
@@ -224,6 +227,49 @@ function renderKitchen() {
     })
         .join('')}</div>`;
 }
+// The owner's screen: add a dish, change a price, mark one sold out. Every save is a row in the
+// database, so the customer menu and the dashboard see it on the next load.
+async function loadMenuAdmin() {
+    try {
+        state.dishesAdmin = (await api('menu?v=' + Date.now())).dishes;
+    }
+    catch (e) {
+        state.statsError = e.message;
+    }
+    if (state.tab === 'manage')
+        render();
+}
+function renderManage() {
+    if (!staffKey()) {
+        return `<div class="section-title"><h2>إدارة المنيو</h2><span>للمسؤولين</span></div>
+  <div class="card">
+    <div class="section-title"><h2>المنيو للمسؤولين</h2><span>مفتاح الموظف</span></div>
+    <p class="desc">${esc(state.statsError || 'إدارة المنيو للمسؤولين بس.')}</p>
+    <input class="search" id="staffKey" placeholder="مفتاح الموظف" value="" autocomplete="off">
+    <button class="add" id="staffGo" style="margin-top:10px">افتح الإدارة</button>
+  </div>`;
+    }
+    const list = state.dishesAdmin || [];
+    return `<div class="section-title"><h2>إدارة المنيو</h2><span>${list.length} صنف · الحفظ في قاعدة البيانات</span></div>
+  <div class="card">
+    <div class="section-title"><h2>صنف جديد</h2><span>يظهر على المنيو فورًا</span></div>
+    <input class="search" id="newName" placeholder="اسم الصنف" autocomplete="off">
+    <div class="row" style="gap:8px;margin-top:8px;display:flex;flex-wrap:wrap">
+      <input class="search" id="newPrice" placeholder="السعر" inputmode="decimal" style="max-width:110px">
+      <input class="search" id="newCategory" placeholder="القسم" style="max-width:150px">
+      <button class="add" id="newGo" type="button">أضف الصنف</button>
+    </div>
+  </div>
+  <div class="card">
+    <div class="section-title"><h2>الأصناف</h2><span>السعر والحالة</span></div>
+    ${list.map((d) => `<div class="top-item" data-dish="${d.id}">
+      <span>${esc(d.name_ar)}</span>
+      <b><input class="search" data-price="${d.id}" value="${d.price}" inputmode="decimal" style="max-width:96px">
+      <button class="ghost" data-save="${d.id}" type="button">حفظ</button>
+      <button class="ghost" data-toggle="${d.id}" data-avail="${d.available ? '1' : '0'}" type="button">${d.available ? 'متوفر' : 'خلصان'}</button></b>
+    </div>`).join('')}
+  </div>`;
+}
 function renderReports() {
     const s = state.stats;
     if (!s) {
@@ -269,6 +315,7 @@ function render() {
         cart: renderCart,
         track: renderTrack,
         kitchen: renderKitchen,
+        manage: renderManage,
         reports: renderReports,
     };
     app.dataset.view = state.tab;
@@ -353,6 +400,57 @@ function bind() {
     const sr = byId('statsRefresh');
     if (sr)
         sr.onclick = () => void loadStats();
+    document.querySelectorAll('[data-save]').forEach((b) => {
+        b.onclick = async () => {
+            const id = b.dataset.save;
+            const input = document.querySelector('[data-price="' + id + '"]');
+            try {
+                await api('menu/' + id, { method: 'PATCH', body: JSON.stringify({ price: Number(input?.value) }) });
+                toast('تم حفظ السعر');
+                await loadMenuAdmin();
+                await boot();
+            }
+            catch (e) {
+                toast(e.message);
+            }
+        };
+    });
+    document.querySelectorAll('[data-toggle]').forEach((b) => {
+        b.onclick = async () => {
+            const id = b.dataset.toggle;
+            const next = b.dataset.avail !== '1';
+            try {
+                await api('menu/' + id, { method: 'PATCH', body: JSON.stringify({ available: next }) });
+                toast(next ? 'الصنف متوفر' : 'الصنف خلصان');
+                await loadMenuAdmin();
+                await boot();
+            }
+            catch (e) {
+                toast(e.message);
+            }
+        };
+    });
+    const newGo = byId('newGo');
+    if (newGo) {
+        newGo.onclick = async () => {
+            const name = byId('newName');
+            const price = byId('newPrice');
+            const category = byId('newCategory');
+            try {
+                await api('menu', { method: 'POST', body: JSON.stringify({
+                        name_ar: (name && name.value || '').trim(),
+                        price: Number(price && price.value),
+                        category: (category && category.value || '').trim() || undefined,
+                    }) });
+                toast('تمت إضافة الصنف');
+                await loadMenuAdmin();
+                await boot();
+            }
+            catch (e) {
+                toast(e.message);
+            }
+        };
+    }
     const keyGo = byId('staffGo');
     if (keyGo) {
         keyGo.onclick = () => {
@@ -469,7 +567,7 @@ async function boot() {
     }
     saveCart();
     const t = new URLSearchParams(location.search).get('tab');
-    if (t && ['menu', 'cart', 'track', 'kitchen', 'reports'].includes(t)) {
+    if (t && ['menu', 'cart', 'track', 'kitchen', 'manage', 'reports'].includes(t)) {
         setTab(t);
     }
     else {

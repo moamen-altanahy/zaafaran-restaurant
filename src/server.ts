@@ -15,8 +15,11 @@ http.createServer((req: IncomingMessage, res: ServerResponse) => {
   if (PAGE) return apiFor(PAGE)(req, res);
   if (u.pathname.startsWith('/api/')) {
     (req as unknown as { query: Record<string, string> }).query = Object.fromEntries(u.searchParams.entries());
-    const name = u.pathname.replace(/^\/api\/?/, '').split('/')[0];
-    return apiFor(KNOWN[name] || 'index')(req, res);
+    const rest = u.pathname.replace(/^\/api\/?/, '');
+    const name = rest.split('/')[0];
+    // A single named entry point (/api/menu) keeps its own module; anything deeper
+    // (/api/menu/12) is a route the one handler owns, so it must reach it with its id intact.
+    return apiFor(rest.includes('/') ? 'index' : KNOWN[name] || 'index')(req, res);
   }
   const file = u.pathname === '/' ? '/index.html' : u.pathname;
   const p = path.join(__dirname, file.replace(/\.\./g, ''));
