@@ -857,6 +857,21 @@ async function boot(): Promise<void> {
     return;
   }
   saveCart();
+  // A link from the portfolio says ?demo=1: start a session and get out of the way.
+  const params = new URLSearchParams(location.search);
+  if (params.get('demo') === '1') {
+    try {
+      const started = await api<{ demo: string }>('demo', { method: 'POST' });
+      if (started && started.demo) {
+        params.delete('demo');
+        const rest = params.toString();
+        location.replace(location.pathname + (rest ? '?' + rest : ''));
+        return;
+      }
+    } catch {
+      /* a failed start leaves the normal shop in place */
+    }
+  }
   const t = new URLSearchParams(location.search).get('tab');
   if (t && ['menu', 'cart', 'track', 'kitchen', 'manage', 'reports'].includes(t)) {
     setTab(t);
