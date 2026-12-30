@@ -11,6 +11,18 @@
   },
   "rewrites": [
     {
+      "source": "/dashboard",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/dashboard.css",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/dashboard.js",
+      "destination": "/api/index"
+    },
+    {
       "source": "/favicon.ico",
       "destination": "/api/index"
     },

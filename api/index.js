@@ -53,6 +53,7 @@ const status_1 = require("../lib/status");
 const H = __importStar(require("../lib/hardening"));
 const O = __importStar(require("../lib/observability"));
 const A = __importStar(require("../lib/auth"));
+const dash = __importStar(require("../dashboard"));
 // Values the health and status answers report, so a run can be tied to a commit.
 const APP_NAME = 'zaafaran';
 const APP_VERSION = process.env.APP_VERSION || '1.2.0';
@@ -379,6 +380,41 @@ async function handle(req, res) {
             return json(res, 200, { ok: true, app: APP_NAME, version: APP_VERSION, request_id: rid });
         if (path[0] === 'health')
             return health(res, rid);
+        // The dashboard: its own page and its own figures, both from the orders tables.
+        if (path[0] === 'dashboard' && method === 'GET') {
+            for (const [k, v] of Object.entries(dash.PAGE_HEADERS))
+                res.setHeader(k, v);
+            return res.end(dash.SHELL);
+        }
+        if (path[0] === 'dashboard.css' && method === 'GET') {
+            res.setHeader('content-type', 'text/css; charset=utf-8');
+            res.setHeader('content-security-policy', "default-src 'none'");
+            return res.end(dash.CSS);
+        }
+        if (path[0] === 'dashboard.js' && method === 'GET') {
+            res.setHeader('content-type', 'text/javascript; charset=utf-8');
+            res.setHeader('content-security-policy', "default-src 'none'");
+            return res.end(dash.JS);
+        }
+        if (path[0] === 'dash' && method === 'GET') {
+            const f = {
+                frm: q.get('frm') || '', to: q.get('to') || '', zone: q.get('zone') || '',
+                status: q.get('status') || '', dish: q.get('dish') || '', day: q.get('day') || '',
+            };
+            const which = path[1] || 'meta';
+            if (which === 'meta')
+                return json(res, 200, await dash.meta());
+            if (which === 'summary')
+                return json(res, 200, await dash.summary(f));
+            if (which === 'trend')
+                return json(res, 200, await dash.trend(f));
+            if (which === 'children') {
+                const by = String(q.get('by') || 'zone');
+                const limit = Math.min(Math.max(Number(q.get('limit')) || 8, 1), 60);
+                return json(res, 200, await dash.children(by, f, limit));
+            }
+            return fail(res, 404, 'unknown dashboard route');
+        }
         if (path[0] === 'ops')
             return opsStatus(res, rid);
         if (method === 'POST') {
