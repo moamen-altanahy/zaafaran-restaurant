@@ -87,6 +87,7 @@ interface State {
   track: Order | null;
   kitchen: KitchenOrder[];
   stats: Stats | null;
+  statsError: string;
   error: string;
   busy: boolean;
 }
@@ -108,11 +109,20 @@ const state: State = {
   track: null,
   kitchen: [],
   stats: null,
+  statsError: '',
   error: '',
   busy: false,
 };
 
 const API_BASE = location.hostname.endsWith('github.io') ? 'https://zaafaran-restaurant.vercel.app' : '';
+// The reports screen is the owner's screen: the API answers it only to a caller holding the staff
+// key. The page asks for it once and keeps it for the session, never in the URL of a shared link.
+const STAFF_KEY = 'zaafaran.staff';
+const staffKey = (): string => sessionStorage.getItem(STAFF_KEY) || '';
+const saveStaffKey = (v: string): void => {
+  if (v) sessionStorage.setItem(STAFF_KEY, v);
+  else sessionStorage.removeItem(STAFF_KEY);
+};
 const esc = (v: unknown): string =>
   String(v ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 
@@ -123,8 +133,16 @@ function byId<T extends HTMLElement>(id: string): T | null {
   return document.getElementById(id) as T | null;
 }
 
+function apiHeaders(): Record<string, string> {
+  const h: Record<string, string> = { 'Content-Type': 'application/json' };
+  const k = staffKey();
+  if (k) h['x-staff-key'] = k;  // the header the API actually reads for the staff screens
+  return h;
+}
+
 async function api<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(API_BASE + '/api/' + path, Object.assign({ headers: { 'Content-Type': 'application/json' } }, options || {}));
+  const headers = Object.assign(apiHeaders(), (options && options.headers) || {});
+  const res = await fetch(API_BASE + '/api/' + path, Object.assign({}, options || {}, { headers }));
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) throw new Error(String(data.error || 'خطأ في الاتصال'));
   return data as T;
@@ -319,7 +337,18 @@ function renderKitchen(): string {
 
 function renderReports(): string {
   const s = state.stats;
-  if (!s) return `<div class="section-title"><h2>التقارير</h2></div><div class="empty">جاري تحميل أرقام اليوم…</div>`;
+  if (!s) {
+    if (!state.statsError) {
+      return `<div class="section-title"><h2>التقارير</h2></div><div class="empty">جاري تحميل أرقام اليوم…</div>`;
+    }
+    return `<div class="section-title"><h2>التقارير</h2><span>للمسؤولين</span></div>
+  <div class="card">
+    <div class="section-title"><h2>أرقام اليوم للمسؤولين</h2><span>مفتاح الموظف</span></div>
+    <p class="desc">${esc(state.statsError)}</p>
+    <input class="search" id="staffKey" placeholder="مفتاح الموظف" value="${esc(staffKey())}" autocomplete="off">
+    <button class="add" id="staffGo" style="margin-top:10px">اعرض الأرقام</button>
+  </div>`;
+  }
   const maxRev = Math.max(1, ...s.week.map((w) => Number(w.revenue)));
   return `<div class="section-title"><h2>تقارير اليوم</h2><span>محسوبة من الطلبات المحفوظة</span></div>
   <div class="kpis">
@@ -426,6 +455,17 @@ function bind(): void {
   if (tr) tr.onclick = () => void trackOrder(state.track ? state.track.public_id : '');
   const sr = byId<HTMLButtonElement>('statsRefresh');
   if (sr) sr.onclick = () => void loadStats();
+  const keyGo = byId<HTMLButtonElement>('staffGo');
+  if (keyGo) {
+    keyGo.onclick = () => {
+      const input = byId<HTMLInputElement>('staffKey');
+      saveStaffKey((input && input.value || '').trim());
+      state.stats = null;
+      state.statsError = '';
+      render();
+      void loadStats();
+    };
+  }
   document.querySelectorAll<HTMLElement>('[data-move]').forEach((b) => {
     b.onclick = async () => {
       b.setAttribute('disabled', 'true');
@@ -509,10 +549,12 @@ async function loadKitchen(): Promise<void> {
 async function loadStats(): Promise<void> {
   try {
     state.stats = await api<Stats>('stats');
-    if (state.tab === 'reports') render();
-  } catch {
-    /* the report keeps the numbers it already shows */
+    state.statsError = '';
+  } catch (e) {
+    // Say what happened: a screen that loads forever tells nobody anything.
+    state.statsError = (e as Error).message;
   }
+  if (state.tab === 'reports') render();
 }
 
 async function boot(): Promise<void> {
