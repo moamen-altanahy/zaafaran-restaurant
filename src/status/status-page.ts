@@ -216,7 +216,7 @@ export async function render(cfg: StatusConfig): Promise<string> {
         + (coverage === null
             ? 'coverage: Pending - the coverage step reported no table in this run'
             : `${coverage}% of lines over ${covFiles} files`) + buildNote + staleNote,
-    run, ci.tests && ci.tests.valid === false ? 'pending' : failed ? 'bad' : tests && coverage ? 'ok' : 'pending');
+    runUrl, ci.tests && ci.tests.valid === false ? 'pending' : failed ? 'bad' : tests && coverage ? 'ok' : 'pending');
 
   // 3. CI/CD and staging together
   const row3 = row(3, 'CI/CD and staging', 'التكامل الآلي وبيئة الاختبار',
@@ -246,7 +246,7 @@ export async function render(cfg: StatusConfig): Promise<string> {
       : (ci.load && ci.load.note)
         ? `Pending: ${ci.load.note}`
         : 'Pending: no load test number in this run',
-    run, p95 && indexCount ? 'ok' : 'pending');
+    runUrl, p95 && indexCount ? 'ok' : 'pending');
 
   // 6. monitoring: structured logs, error tracking, health, a restore that was tried
   const restoreProven = Boolean(ci.restore && ci.restore.proven);

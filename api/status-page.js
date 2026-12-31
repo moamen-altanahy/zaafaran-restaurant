@@ -16,10 +16,7 @@ module.exports = async (req, res) => {
         const html = await (0, status_page_1.render)(CFG);
         res.statusCode = 200;
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        // The portfolio asks this page from every card and the watch asks it on a timer. It is a report,
-    // not a live session: five minutes at the edge means most visits run no code at all, and Fluid
-    // CPU is only spent while code runs.
-    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
+        res.setHeader('Cache-Control', 'no-store');
         res.end(html);
     }
     catch (e) {
