@@ -61,6 +61,18 @@
     {
       "source": "/demo",
       "destination": "/api/demo-page"
+    },
+    {
+      "source": "/try",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/api/demo",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/api/demo/:path*",
+      "destination": "/api/index"
     }
   ],
   "headers": [

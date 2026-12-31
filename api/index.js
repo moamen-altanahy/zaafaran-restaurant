@@ -676,6 +676,15 @@ async function handle(req, res) {
             await audit('staff', 'update', 'dish', String(path[1]), req, rid, { price: dish.price, available: dish.available });
             return json(res, 200, { dish });
         }
+        // The visitor entry: /try starts a demo session and lands on the menu, so a link can be shared.
+        if (path[0] === 'try' && (method === 'GET' || method === 'HEAD')) {
+            await demo.sweep();
+            const id = await demo.create();
+            demo.setCookie(res, id);
+            res.statusCode = 302;
+            res.setHeader('location', '/');
+            return res.end();
+        }
         if (path[0] === 'demo') {
             if (method === 'GET')
                 return json(res, 200, { active: Boolean(demoId), expires_in_minutes: demo.TTL_MINUTES, max_orders: demo.MAX_ORDERS });
