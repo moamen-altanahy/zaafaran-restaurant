@@ -193,7 +193,7 @@ async function render(cfg) {
     }
     const ageS = factsAt ? Math.round((Date.now() - factsAt) / 1000) : 0;
     const freshNote = ageS >= 2 ? ` · measured ${ageS} s ago` : ' now';
-    const run = ci.runUrl ? `<a href="${esc(ci.runUrl)}" rel="noopener">run ${esc(ci.runId)}</a>` : null;
+    const runUrl = ci.runUrl || null;
     const repo = c.repo || '';
     const live = c.live || '';
     // 1. the database and the API behind the page
@@ -226,11 +226,11 @@ async function render(cfg) {
             : `${unit} unit + ${e2e} end-to-end passing${failed ? `, ${failed} failing` : ''} · `
                 + (coverage === null
                     ? 'coverage: Pending - the coverage step reported no table in this run'
-                    : `${coverage}% of lines over ${covFiles} files`) + buildNote + staleNote, run, ci.tests && ci.tests.valid === false ? 'pending' : failed ? 'bad' : tests && coverage ? 'ok' : 'pending');
+                    : `${coverage}% of lines over ${covFiles} files`) + buildNote + staleNote, runUrl, ci.tests && ci.tests.valid === false ? 'pending' : failed ? 'bad' : tests && coverage ? 'ok' : 'pending');
     // 3. CI/CD and staging together
     const row3 = row(3, 'CI/CD and staging', 'التكامل الآلي وبيئة الاختبار', ci.runId
         ? `run ${esc(ci.runId)} on ${esc(ci.branch)} · commit ${esc(String(ci.commit).slice(0, 7))} deploys this build · staging: ${stagingText(c.staging)}`
-        : `Pending: no CI run recorded · staging: ${stagingText(c.staging)}`, c.staging ? (repo + '/actions?query=branch%3Astaging') : run, ci.runId && c.staging ? 'ok' : 'pending');
+        : `Pending: no CI run recorded · staging: ${stagingText(c.staging)}`, c.staging ? (repo + '/actions?query=branch%3Astaging') : runUrl, ci.runId && c.staging ? 'ok' : 'pending');
     // 4. security: permissions, rate limit, protection, audit log
     const proven = Boolean(ci.security && ci.security.proven);
     const row4 = row(4, 'Security', 'الأمان', proven
@@ -246,7 +246,7 @@ async function render(cfg) {
             + ` · ${esc(c.cacheText || 'no cache layer')} · database check ${dbMs} ms${freshNote}`
         : (ci.load && ci.load.note)
             ? `Pending: ${ci.load.note}`
-            : 'Pending: no load test number in this run', run, p95 && indexCount ? 'ok' : 'pending');
+            : 'Pending: no load test number in this run', runUrl, p95 && indexCount ? 'ok' : 'pending');
     // 6. monitoring: structured logs, error tracking, health, a restore that was tried
     const restoreProven = Boolean(ci.restore && ci.restore.proven);
     const row6 = row(6, 'Monitoring and restore', 'المراقبة والاستعادة', dbOk

@@ -177,7 +177,7 @@ export async function render(cfg: StatusConfig): Promise<string> {
   const ageS = factsAt ? Math.round((Date.now() - factsAt) / 1000) : 0;
   const freshNote = ageS >= 2 ? ` · measured ${ageS} s ago` : ' now';
 
-  const run = ci.runUrl ? `<a href="${esc(ci.runUrl)}" rel="noopener">run ${esc(ci.runId)}</a>` : null;
+  const runUrl = ci.runUrl || null;
   const repo = c.repo || '';
   const live = c.live || '';
 
@@ -223,7 +223,7 @@ export async function render(cfg: StatusConfig): Promise<string> {
     ci.runId
       ? `run ${esc(ci.runId)} on ${esc(ci.branch)} · commit ${esc(String(ci.commit).slice(0, 7))} deploys this build · staging: ${stagingText(c.staging)}`
       : `Pending: no CI run recorded · staging: ${stagingText(c.staging)}`,
-    c.staging ? (repo + '/actions?query=branch%3Astaging') : run, ci.runId && c.staging ? 'ok' : 'pending');
+    c.staging ? (repo + '/actions?query=branch%3Astaging') : runUrl, ci.runId && c.staging ? 'ok' : 'pending');
 
   // 4. security: permissions, rate limit, protection, audit log
   const proven = Boolean(ci.security && ci.security.proven);
