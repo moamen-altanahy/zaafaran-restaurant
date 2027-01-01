@@ -1,10 +1,10 @@
 {
   "generated": true,
-  "generatedAt": "2026-12-31T12:42:42.816Z",
-  "commit": "39b8f7d21bdcd2f5d345f536b1f425c42e566f59",
+  "generatedAt": "2027-01-01T10:11:20.193Z",
+  "commit": "b6e1b9402fe830e20f868f8c0b8b9b54663ad71d",
   "branch": "main",
-  "runId": "52966439347",
-  "runUrl": "https://github.com/moamen-altanahy/zaafaran-restaurant/actions/runs/52966439347",
+  "runId": "53123747444",
+  "runUrl": "https://github.com/moamen-altanahy/zaafaran-restaurant/actions/runs/53123747444",
   "tests": {
     "unit": 50,
     "integration": 0,
@@ -35,12 +35,12 @@
     "lines": 53.81
   },
   "load": {
-    "p95Ms": 18.2,
+    "p95Ms": 27.6,
     "requests": 200,
     "errors": 0,
     "samples": 200,
     "minSamples": 30,
-    "warmupMs": 37.6,
+    "warmupMs": 56.8,
     "note": null
   },
   "security": {
@@ -59,7 +59,7 @@
   "staging": "https://zaafaran-restaurant-staging.vercel.app",
   "errors24h": {
     "count": 0,
-    "measuredAt": "2026-12-31T12:42:42.815Z",
+    "measuredAt": "2027-01-01T10:11:20.193Z",
     "source": "https://zaafaran-restaurant.vercel.app/api/ops/status"
   },
   "whatsNew": [
