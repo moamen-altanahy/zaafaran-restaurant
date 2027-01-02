@@ -2,7 +2,7 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 15,
-      "includeFiles": "{index.html,ui.js,styles.css,favicon.ico,docs/*}"
+      "includeFiles": "{index.html,ui.js,lang.js,styles.css,favicon.ico,docs/*}"
     },
     "api/status-page.js": {
       "maxDuration": 15,
@@ -40,6 +40,10 @@
     },
     {
       "source": "/ui.js",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/lang.js",
       "destination": "/api/index"
     },
     {

@@ -9,16 +9,27 @@ import { test, expect } from '@playwright/test';
 
 test('the menu comes from the database and the search narrows it', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'المنيو' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Menu' })).toBeVisible();
 
   const cards = page.locator('article.dish');
   await expect(cards.first()).toBeVisible();
   const total = await cards.count();
   expect(total).toBeGreaterThan(0);
 
-  await page.locator('#search').fill('كشري');
+  await page.locator('#search').fill('koshari');
   await expect(page.locator('article.dish')).toHaveCount(1);
-  await expect(page.locator('article.dish h3')).toContainText('كشري');
+  await expect(page.locator('article.dish h3')).toContainText('Koshari');
+});
+
+test('the switch in the header brings the Arabic page back', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Menu' })).toBeVisible();
+  await page.locator('#lang-toggle').click();
+  await expect(page.getByRole('heading', { name: 'المنيو' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.dir)).toBe('rtl');
+  await page.locator('#lang-toggle').click();
+  await expect(page.getByRole('heading', { name: 'Menu' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.dir)).toBe('ltr');
 });
 
 test('a dish goes into the cart and the cart shows subtotal, VAT and delivery', async ({ page }) => {
@@ -28,11 +39,11 @@ test('a dish goes into the cart and the cart shows subtotal, VAT and delivery', 
   await expect(page.locator('#cartCount')).toHaveText('1');
 
   await page.locator('#tabbar button[data-tab="cart"]').click();
-  await expect(page.getByRole('heading', { name: 'السلة' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cart' })).toBeVisible();
 
   const totals = page.locator('.totals');
-  await expect(totals.filter({ hasText: 'ضريبة القيمة المضافة' })).toBeVisible();
-  await expect(page.locator('.totals.grand')).toContainText('ج.م');
+  await expect(totals.filter({ hasText: 'VAT' })).toBeVisible();
+  await expect(page.locator('.totals.grand')).toContainText('EGP');
   await expect(page.locator('#place')).toBeEnabled();
 });
 
@@ -59,14 +70,14 @@ test('a customer places an order and then tracks it', async ({ page }) => {
   const place = page.locator('#place');
   if (!(await place.isEnabled())) {
     // below the minimum order: pickup has no minimum, and the button is the thing that says so
-    await expect(page.locator('.err')).toContainText('أقل قيمة للطلب');
+    await expect(page.locator('.err')).toContainText('Minimum order');
     await page.locator('#zone').selectOption('pickup');
   }
   await expect(place).toBeEnabled();
   await place.click();
 
-  await expect(page.getByRole('heading', { name: /طلب ZF-/ })).toBeVisible();
-  await expect(page.locator('.timeline li.current')).toContainText('تم استلام الطلب');
+  await expect(page.getByRole('heading', { name: /ZF-/ })).toBeVisible();
+  await expect(page.locator('.timeline li.current')).toContainText('Order received');
   await expect(page.locator('#cartCount')).toHaveText('0');
 });
 
@@ -84,7 +95,7 @@ test('a phone number the API refuses is shown to the customer, not swallowed', a
   if (!(await place.isEnabled())) await page.locator('#zone').selectOption('pickup');
   await place.click();
 
-  await expect(page.locator('.err')).toContainText('رقم موبايل');
+  await expect(page.locator('.err')).toContainText('mobile number');
 });
 
 test('the kitchen board shows the active order, and a locked deployment refuses the move', async ({ page, request }) => {
@@ -112,21 +123,21 @@ test('the kitchen board shows the active order, and a locked deployment refuses 
   expect([401, 409]).toContain(probe.status());
 
   await page.goto('/?tab=kitchen');
-  await expect(page.getByRole('heading', { name: 'المطبخ' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Kitchen' })).toBeVisible();
   const card = page.locator('.kcard', { hasText: order.public_id });
   await expect(card).toBeVisible();
-  await expect(card.getByRole('button', { name: 'ابدأ التحضير' })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Start preparing' })).toBeVisible();
 
   if (locked) {
     // The kitchen screen is staff-only here: the page still shows the board, and the move it
     // offers is refused by the API. Both halves are the product's behaviour, so both are checked.
     const refused = await request.post(`/api/status?id=${encodeURIComponent(order.public_id)}`, { data: { to: 'preparing' } });
     expect(refused.status()).toBe(401);
-    await card.getByRole('button', { name: 'ابدأ التحضير' }).click();
-    await expect(page.locator('.toast')).toContainText('مفتاح');
+    await card.getByRole('button', { name: 'Start preparing' }).click();
+    await expect(page.locator('.toast')).toContainText('kitchen key');
   } else {
-    await card.getByRole('button', { name: 'ابدأ التحضير' }).click();
-    await expect(page.locator('.kcard', { hasText: order.public_id })).toContainText('قيد التحضير');
+    await card.getByRole('button', { name: 'Start preparing' }).click();
+    await expect(page.locator('.kcard', { hasText: order.public_id })).toContainText('Being prepared');
   }
 });
 
@@ -155,14 +166,14 @@ test('the kitchen prints a 58mm ticket for one order', async ({ page, request })
   await page.goto('/?tab=kitchen');
   const card = page.locator('.kcard', { hasText: order.public_id });
   await expect(card).toBeVisible();
-  await card.getByRole('button', { name: 'طباعة التذكرة' }).click();
+  await card.getByRole('button', { name: 'Print the ticket' }).click();
 
   const ticket = page.locator('#ticket');
   await expect(ticket).toBeVisible();
   await expect(ticket).toContainText(order.public_id);      // the number the kitchen calls out
   await expect(ticket).toContainText('01012345678');         // the phone to call back
   await expect(ticket).toContainText('× ' + qty);            // the quantity to cook
-  await expect(ticket).toContainText('زعفران');
+  await expect(ticket).toContainText('Zaafaran');
   expect(await page.evaluate(() => (window as unknown as { __printed?: number }).__printed)).toBe(1);
 });
 
