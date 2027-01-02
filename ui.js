@@ -115,7 +115,7 @@ function dishCard(d) {
     <img src="${d.image_url}" alt="${d.name_ar}" loading="lazy">
     <div class="body">
       <h3>${d.name_ar}</h3>
-      <p class="desc">${esc(d.description || '')}</p>
+      <p class="desc" data-raw>${esc(d.description || '')}</p>
       <div class="row">
         <div class="price">${money(d.price)} <small>· ${d.prep_minutes} دقيقة</small></div>
         <button class="add" data-add="${d.id}">أضف للسلة</button>
