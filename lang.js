@@ -146,6 +146,13 @@
     ["6 أكتوبر", "6th of October"],
     ["معروض", "shown"],
     ["طبق", "dishes"],
+    ["رقم موبايل مصري غير صحيح (11 رقم يبدأ ب 01)", "That is not a valid Egyptian mobile number (11 digits starting 01)"],
+    ["محتاج مفتاح المطبخ (X-Staff-Key)", "The kitchen key is required (X-Staff-Key)"],
+    [" جنيه قبل التوصيل", " EGP before delivery"],
+    ["أقل قيمة للطلب ", "Minimum order "],
+    ["مفتاح الموظف", "Staff key"],
+    ["أقل قيمة للطلب", "Minimum order"],
+    ["رقم موبايل", "mobile number"],
     ["بيانات الأطباق والصور من", "Dish data and pictures from"],
     ["طبق · $", "dish · $"],
     ["ج.م", "EGP"],
@@ -250,12 +257,12 @@
 
     document.documentElement.lang = 'en';
     document.documentElement.dir = 'ltr';
-    walk(document.body);
-    document.title = translate(document.title);
-    observe();
+    // The dish names arrive with their own English, so the first walk waits for them: translating a
+    // dish name word by word before it lands would leave half a name behind.
     loadDishes(function () {
       walk(document.body);
       document.title = translate(document.title);
+      observe();
     });
   });
 })();
