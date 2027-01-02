@@ -104,11 +104,16 @@ function stagingText(staging) {
     return text;
 }
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// One card per item of the standard: the same shape the other apps in this family carry, so the
+// nine items read the same wherever they are opened.
 function row(n, title, ar, value, evidence, status) {
-    const cls = status === 'ok' ? 'ok' : status === 'pending' || status === 'pend' ? 'pend' : 'bad';
-    const ev = evidence ? `<a href="${esc(evidence)}" rel="noopener">evidence</a>` : '';
-    return `<tr><td class="n">${n}</td><td><b>${esc(title)}</b><span class="ar" dir="rtl" lang="ar">${esc(ar)}</span></td>
-<td class="v ${cls}">${value}</td><td class="e">${ev}</td></tr>`;
+    const ok = status === 'ok';
+    const ev = evidence
+        ? `<a href="${esc(evidence)}" rel="noopener">${esc(evidence)}</a>`
+        : 'none yet';
+    return `<section class="sec${ok ? '' : ' pending'}"><h2>${esc(title)}<span class="n">${n} / 9</span></h2>
+<p class="val">${value}</p><p class="why" dir="rtl" lang="ar">${esc(ar)}</p>
+<p class="ev">Evidence: ${ev}</p></section>`;
 }
 // The four live numbers are cached for a minute; tests inject their own and bypass the cache.
 let liveCache = { at: 0, value: null };
@@ -198,7 +203,7 @@ async function render(cfg) {
     const live = c.live || '';
     // 1. the database and the API behind the page
     const dataPath = c.dataPath || '/api/health';
-    const row1 = row(1, 'Database and API', 'قاعدة البيانات والـ API', dbOk
+    const row1 = row(1, 'A real database and a real API', 'قاعدة البيانات والـ API', dbOk
         ? (seedRows === null
             ? `Postgres answers in ${dbMs} ms · the page reads <code>${esc(dataPath)}</code>, which queries the database on every request, not a data file`
             : `${seedRows} rows read from Postgres on the last measurement (${dbMs} ms) · the page reads <code>${esc(dataPath)}</code>, which queries the database, not a data file`)
@@ -219,7 +224,7 @@ async function render(cfg) {
     const buildNote = ranCommit && servedCommit && ranCommit !== servedCommit
         ? ` · numbers from run ${ci.runId || 'unknown'} on commit ${ranCommit}, while the build serving this page is ${servedCommit}`
         : (ranCommit ? ` · numbers from run ${ci.runId || 'unknown'} on commit ${ranCommit}` : '');
-    const row2 = row(2, 'Tests and coverage', 'الاختبارات والتغطية', ci.tests && ci.tests.valid === false
+    const row2 = row(2, 'Unit, integration and end-to-end tests with a coverage number', 'الاختبارات والتغطية', ci.tests && ci.tests.valid === false
         ? `Pending: ${ci.tests.reason || 'the recorded test counts cannot all be true'}`
         : !tests
             ? 'Pending: no test run has been recorded for this deployment yet' + staleNote
@@ -228,19 +233,19 @@ async function render(cfg) {
                     ? 'coverage: Pending - the coverage step reported no table in this run'
                     : `${coverage}% of lines over ${covFiles} files`) + buildNote + staleNote, runUrl, ci.tests && ci.tests.valid === false ? 'pending' : failed ? 'bad' : tests && coverage ? 'ok' : 'pending');
     // 3. CI/CD and staging together
-    const row3 = row(3, 'CI/CD and staging', 'التكامل الآلي وبيئة الاختبار', ci.runId
+    const row3 = row(3, 'CI/CD that deploys itself, and a staging environment', 'التكامل الآلي وبيئة الاختبار', ci.runId
         ? `run ${esc(ci.runId)} on ${esc(ci.branch)} · commit ${esc(String(ci.commit).slice(0, 7))} deploys this build · staging: ${stagingText(c.staging)}`
         : `Pending: no CI run recorded · staging: ${stagingText(c.staging)}`, c.staging ? (repo + '/actions?query=branch%3Astaging') : runUrl, ci.runId && c.staging ? 'ok' : 'pending');
     // 4. security: permissions, rate limit, protection, audit log
     const proven = Boolean(ci.security && ci.security.proven);
-    const row4 = row(4, 'Security', 'الأمان', proven
+    const row4 = row(4, 'Security: permissions, rate limits, vulnerability protection, audit log', 'الأمان', proven
         ? `${esc(c.auditText || 'permission checks on the write routes')} · rate limits from configuration with 429 and Retry-After · `
             + 'security headers on every answer · audit log of who changed what, when, from which IP and with which request id, '
             + 'admin-key only and append-only · a test proves the refusal and the row'
         : 'Pending: the end-to-end run has not yet proven the refusal and the audit row', proven ? (ci.runUrl || repo + '/blob/main/tests/api.e2e.mjs') : repo + '/blob/main/tests/api.e2e.mjs', proven ? 'ok' : 'pending');
     // 5. performance: indexes, cache, measured time, load test
     const p95 = (ci.load && ci.load.p95Ms) || null;
-    const row5 = row(5, 'Performance', 'الأداء', p95
+    const row5 = row(5, 'Performance: indexes, cache, measured response time, load test', 'الأداء', p95
         ? `p95 ${p95} ms over ${(ci.load && ci.load.requests) || 0} requests in the load test · `
             + (indexCount === null ? 'indexes: Pending - the database did not report them' : `${indexCount} indexes on the read path`)
             + ` · ${esc(c.cacheText || 'no cache layer')} · database check ${dbMs} ms${freshNote}`
@@ -249,7 +254,7 @@ async function render(cfg) {
             : 'Pending: no load test number in this run', runUrl, p95 && indexCount ? 'ok' : 'pending');
     // 6. monitoring: structured logs, error tracking, health, a restore that was tried
     const restoreProven = Boolean(ci.restore && ci.restore.proven);
-    const row6 = row(6, 'Monitoring and restore', 'المراقبة والاستعادة', dbOk
+    const row6 = row(6, 'Monitoring: structured logs, error tracking, health check, backup and restore', 'المراقبة والاستعادة', dbOk
         ? 'health check reads the database on every request · structured JSON logs carrying the request id · '
             + `${errors24h === null ? 'error tracking: Pending - the table did not answer' : `${errors24h} browser and server errors tracked in the last 24 h`} · `
             + (restoreProven
@@ -264,20 +269,26 @@ async function render(cfg) {
     const missing = docsSeen
         ? docFiles.filter(([f]) => !docsSeen.includes(f)).map(([, label]) => label)
         : docFiles.filter(([f]) => !exists('docs/' + f)).map(([, label]) => label);
-    const row7 = row(7, 'Documentation', 'التوثيق', missing.length
+    const row7 = row(7, 'Documentation: architecture, decisions, API docs, how to run', 'التوثيق', missing.length
         ? `Pending: missing ${esc(missing.join(', '))} in docs/`
         : 'architecture · decisions · API reference · runbook, in docs/', repo + '/tree/main/docs', missing.length ? 'pending' : 'ok');
     // 8. seed data with its edge cases, and the limits a visitor can try
-    const row8 = row(8, 'Seed data and limits', 'بيانات التشغيل والحدود', seedRows === null
+    const row8 = row(8, 'Realistic seed data, error cases and limits a visitor can try', 'بيانات التشغيل والحدود', seedRows === null
         ? 'Pending: the row count could not be read from the database on the last measurement'
         : `${seedRows} rows seeded, including the boundary and error cases · the limits are tryable at <a href="/demo">/demo</a>`, live + '/demo', seedRows === null ? 'pending' : 'ok');
     // 9. the demo video and the case study
     const video = exists('docs/walkthrough-video.mp4');
     const caseStudy = exists('docs/CASE-STUDY.md');
-    const row9 = row(9, 'Demo video and case study', 'فيديو العرض ودراسة الحالة', video && caseStudy
+    const row9 = row(9, 'A short demo video and a case study', 'فيديو العرض ودراسة الحالة', video && caseStudy
         ? 'a short walkthrough video and a written case study, both in docs/'
         : `Pending: ${[video ? null : 'the walkthrough video', caseStudy ? null : 'the case study'].filter(Boolean).join(' and ')} not in docs/ yet`, video ? repo + '/blob/main/docs/walkthrough-video.mp4' : repo + '/blob/main/docs/CASE-STUDY.md', video && caseStudy ? 'ok' : 'pending');
     const rows = [row1, row2, row3, row4, row5, row6, row7, row8, row9].join('');
+    const allOk = [row1, row2, row3, row4, row5, row6, row7, row8, row9].every((r) => !r.includes('class="sec pending"'));
+    const topBadge = `<div class="top"><span class="badge${allOk ? '' : ' bad'}">${allOk ? 'All checks passing' : 'Some items pending'}</span>`
+        + `<b>${dbOk ? 'health ok' : 'health degraded'}</b>`
+        + `<span class="note">checked ${esc(new Date().toISOString().replace(/\.\d+Z$/, 'Z'))}`
+        + (dbMs === null ? '' : ` \u00b7 database ${dbMs} ms`)
+        + (servedCommit ? ` \u00b7 commit ${esc(servedCommit)}` : '') + '</span></div>';
     const buildCommit = process.env.VERCEL_GIT_COMMIT_SHA || process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || 'unknown';
     const lag = ci.commit && !String(buildCommit).startsWith(String(ci.commit).slice(0, 7))
         ? `<p class="lag">The numbers above come from <code>${esc(String(ci.commit).slice(0, 7))}</code> and this page was built from <code>${esc(String(buildCommit).slice(0, 7))}</code>. That gap is expected: CI commits the numbers back, so a page always trails the run that produced them by one build.</p>`
@@ -288,19 +299,26 @@ async function render(cfg) {
 body{margin:0;background:#f7fafb;color:#14212b;font:16px/1.55 system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
 main{max-width:900px;margin:0 auto;padding:28px 18px 60px}h1{font-size:1.5rem;margin:0 0 4px}
 .card{background:#fff;border:1px solid #dfe7ea;border-radius:14px;padding:6px 18px 18px;margin:0 0 14px}
-table{width:100%;border-collapse:collapse}td{padding:12px 6px;border-top:1px solid #eef3f4;vertical-align:top}
-td.n{width:26px;color:#5b6b76;font-weight:600}td.v{font-weight:600}
-td.v.ok{color:#0f766e}td.v.pend{color:#8a5a00}td.v.bad{color:#b42318}
-td.e{text-align:right;white-space:nowrap}.ar{display:block;color:#5b6b76;font-size:.82rem;font-weight:400}
+.sec{background:#fff;border:1px solid #dfe7ea;border-radius:14px;padding:14px 16px;margin:0 0 12px}
+.sec h2{font-size:.95rem;margin:0 0 2px;display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.sec h2 .n{color:#5b6b76;font-weight:600;font-size:.8rem}
+.sec .val{font-size:1.05rem;font-weight:700;margin:6px 0 2px}
+.sec .why{color:#5b6b76;font-size:.86rem;margin:0 0 6px}
+.sec .ev{font-size:.84rem;margin:0;word-break:break-word}
+.sec.pending{background:#fffdf8;border-color:#f0dfc2}.sec.pending .val{color:#8a5a00}
+.badge{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 10px;font-size:.8rem;font-weight:600;background:#e6f4f2;color:#0f766e}
+.badge.bad{background:#fdeceb;color:#b42318}
+.top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#fff;border:1px solid #dfe7ea;border-radius:14px;padding:14px 16px;margin:0 0 16px}
 a{color:#0f766e}code{background:#eef3f4;padding:1px 5px;border-radius:5px}.note{color:#5b6b76;font-size:.85rem}
 .lag{background:#eef6ff;border:1px solid #cfe0f5;border-radius:10px;padding:10px 12px;margin:12px 0 0;font-size:.84rem;color:#1f3b57}
 .pend-note{background:#fff8e6;border:1px solid #f0dca8;border-radius:10px;padding:10px 12px;margin:12px 0 0;font-size:.86rem;color:#6b4b00}
 </style></head><body><main>
 <a class="note" href="/">&larr; Back to the app</a>
 <h1>Status - ${esc(c.nameEn || 'Status')}</h1><p class="note" dir="rtl" lang="ar">${esc(c.nameAr || '')}</p>
-<section class="card"><table>${rows}</table>${lag}
-<p class="pend-note">One row per item of the standard, in the client's order. A row marked Pending is not done yet and says why. Nothing here is typed by hand: the numbers come from
-<code>status.json</code>, which this project's pipeline writes from the run named above, and the live values are read on this request.</p></section>
+${topBadge}
+<div class="sections">${rows}</div>${lag}
+<p class="pend-note">Nine sections, one per production item, in the client's order. A section marked Pending is not done yet and says why. Nothing here is typed by hand: the numbers come from
+<code>status.json</code>, which this project's pipeline writes from the run named above, and the live values are read on this request.</p>
 <section class="card"><h2 style="font-size:1.05rem;margin:14px 0 6px">What's new / الجديد</h2><ul>${items}</ul></section>
 <p class="note">A guided demo of the security, validation and monitoring rows is inside the app at <a href="/demo">/demo</a>.</p>
 </main></body></html>`;

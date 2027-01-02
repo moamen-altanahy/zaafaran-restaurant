@@ -169,8 +169,9 @@ test('the kitchen prints a 58mm ticket for one order', async ({ page, request })
 test('the status page renders the nine-point standard', async ({ page }) => {
   const response = await page.goto('/status');
   expect(response?.status()).toBe(200);
-  await expect(page.locator('tr')).toHaveCount(9);
-  await expect(page.locator('body')).toContainText('Database and API');
+  await expect(page.locator('section.sec')).toHaveCount(9);
+  await expect(page.locator('body')).toContainText('A real database and a real API');
+  await expect(page.locator('.badge')).toContainText(/All checks passing|Some items pending/);
 });
 
 test('the health endpoint answers from the database', async ({ request }) => {
