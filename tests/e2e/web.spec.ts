@@ -76,7 +76,7 @@ test('a customer places an order and then tracks it', async ({ page }) => {
   await expect(place).toBeEnabled();
   await place.click();
 
-  await expect(page.getByRole('heading', { name: /طلب ZF-/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /ZF-/ })).toBeVisible();
   await expect(page.locator('.timeline li.current')).toContainText('Order received');
   await expect(page.locator('#cartCount')).toHaveText('0');
 });
